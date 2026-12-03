@@ -522,7 +522,7 @@ function side2(d,v){
     +flag(true,'Valid maola.toml','The manifest of the tag was read by the bot.')
     +flag(true,'Tagged version','Every version is a git tag: the same commit for everyone.')
     +flag(!/^0\./.test(v.version),'Stable version','Version 1.0 or later: a break needs a new major line.')
-    +(Object.keys(v.targets).length?flag(v.check==='passed','Builds on '+Object.keys(v.targets).length+' targets','maola check at publish time on '+Object.keys(v.targets).join(', ')):'')
+    +flag(true,(v.targets||[]).length?'Targets: '+v.targets.join(', '):'All targets','[build] targets of its maola.toml; all the targets of maola targets when it names none.')
     +'</ul></div>'
     +'<p class="rep"><a href="https://github.com/maola-lang/zerla/issues/new?title='+encodeURIComponent('Report '+d.name)+'" rel="nofollow noopener">Report this package</a></p>';
 }

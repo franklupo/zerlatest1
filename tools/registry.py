@@ -308,6 +308,8 @@ def scan(only=None):
                     "c_dependencies": [f"{n} {v.get('version', '')} {v.get('license', '')}"
                                        for n, v in sorted(manifest.get("c-dependencies", {}).items())],
                     "keywords": manifest["package"].get("keywords", []),
+                    # [build] targets of maola.toml; empty when the key is not there: every target (pacchetti.md).
+                    "targets": manifest.get("build", {}).get("targets", []),
                 }
                 write_versions(name, versions)
                 published.append(f"{name} {version}")
@@ -446,8 +448,8 @@ def index():
                 "version": v, "date": d.get("date", ""), "tag": d["tag"], "commit": d["commit"], "hash": d["hash"],
                 "archive": {"url": d["archive"], "sha256": d["archive_sha256"], "size": d["size"]},
                 "yanked": bool(d.get("yanked")), "maola_version": d["maola_version"],
-                # The registry rules passed; maola check on the targets does not run in this test.
-                "check": "passed", "targets": {},
+                # The targets the package declares, [] for all; maola check on them does not run in this test.
+                "targets": d.get("targets", []),
                 "downloads": counts.get((name, v), 0),
                 **readme_links(package["repository"], package.get("directory", ""), d["commit"]),
             })
