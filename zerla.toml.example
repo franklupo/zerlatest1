@@ -31,3 +31,5 @@ banner_link = ""                        # where the line leads, optional
 links = []                              # links in the header: [{ text = "Intranet", url = "https://intranet.example" }]
 description = ""                        # a paragraph under the heading of the home page
 owner = { name = "", url = "" }         # who runs the registry, in the footer with its site
+contact = ""                            # an address for the registry, in policies/; default: its issues
+security_contact = ""                   # where a security problem is reported, privately; the Security page asks for it

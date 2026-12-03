@@ -6,7 +6,8 @@
 A registry takes a new version of zerla by merging this repository. The files of zerla (`tools/`, `site/`,
 `.github/workflows/`, `docs/`, `zerla.toml.example`) change; those of the registry (`zerla.toml`, `archives.toml`,
 `packages/`) are never in zerla, so they never conflict. `README.md` is the registry's own: `.gitattributes` keeps it
-in a merge (`merge=ours`).
+in a merge (`merge=ours`). So are the texts of `policies/` once the registry edits them: add them to `.gitattributes`
+the same way, `policies/** merge=ours`.
 
 Every version of zerla is a tag, `v0.1.0`, with what changes in `CHANGELOG.md`: read it, then take the tag.
 

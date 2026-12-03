@@ -220,12 +220,32 @@ dd{margin:0;overflow-wrap:anywhere}
 .src{margin:18px 0 0;font-size:14px}
 .empty{color:var(--mute);padding:20px 0}
 body{min-height:100dvh;display:flex;flex-direction:column}main.wrap{flex:1 0 auto;width:100%;box-sizing:border-box}
-footer{border-top:1px solid var(--line);padding:40px 0 48px;color:var(--mute);font-size:14px;margin-top:40px;background:radial-gradient(1000px 520px at 60% calc(100% + 160px),rgba(215,38,61,.45),transparent 70%),radial-gradient(700px 420px at 0% 45%,rgba(67,160,71,.22),transparent 70%),var(--head)}
-.foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px}
-.pw{display:inline-flex;flex-wrap:wrap;align-items:center;gap:10px;color:var(--mute);font:500 14px Inter,sans-serif;letter-spacing:.02em}.pw a{display:inline-flex;align-items:center;gap:8px;padding:6px 14px 6px 10px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.03);text-decoration:none;transition:border-color .2s,background .2s,transform .2s}
-.pw a:hover{border-color:var(--red);background:rgba(220,38,38,.08);transform:translateY(-1px)}
-.pw a img,.pw a svg{width:26px;height:26px;order:-1}.pw b{color:var(--red);font:700 17px Sora,sans-serif;letter-spacing:0}
-@media(prefers-reduced-motion:no-preference){.pw a:hover svg,.pw a:hover img{animation:bob 1.2s ease-in-out infinite;transform-origin:50% 80%}}
+footer{position:relative;margin-top:96px;padding:64px 0 0;color:var(--mute);font-size:14px;background:var(--head)}
+/* The edge of the crate: three slats, red, pink and green, in place of a fade. */
+footer::before{content:"";position:absolute;left:0;right:0;top:0;height:14px;background:linear-gradient(var(--red) 0 3px,transparent 3px 6px,color-mix(in srgb,var(--red) 35%,var(--pink)) 6px 8px,transparent 8px 11px,color-mix(in srgb,var(--green) 70%,transparent) 11px 12px,transparent 12px)}
+.fgrid{display:grid;grid-template-columns:minmax(0,1.5fr) repeat(4,minmax(0,1fr));gap:40px clamp(24px,4vw,56px)}
+.fbrand{display:flex;flex-direction:column;gap:14px;max-width:34ch}
+.fbrand .fn{display:flex;align-items:center;gap:10px;color:var(--ink);font:700 22px/1 Sora,sans-serif;letter-spacing:-.02em}
+.fbrand .fn img{width:34px;height:34px}.fbrand .fn b{color:var(--red);font-weight:inherit}
+.fbrand p{margin:0;line-height:1.6}
+nav.fcol{display:block;margin:0}
+.fcol h3{margin:4px 0 14px;color:var(--ink);font:600 13px Inter,sans-serif;letter-spacing:.08em;text-transform:uppercase}
+.fcol ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.fcol a{color:var(--mute);font-weight:500}.fcol a:hover{color:var(--red);text-decoration:none}
+.fbot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;margin-top:56px;padding:22px 0 28px;border-top:1px solid var(--line);font-size:13px}
+.fbot .own a{color:var(--ink);font-weight:600}
+.pw{display:inline-flex;align-items:center;gap:6px}.pw a{display:inline-flex;align-items:center;gap:5px;color:var(--ink);font-weight:600}
+.pw a img,.pw a svg{width:16px;height:16px}.pw a:hover{color:var(--red);text-decoration:none}
+/* The parade: strawberries hop along the top slat and jump into the zerla, which fills up, then empties. */
+.parade{position:absolute;left:0;right:0;top:-64px;height:64px;pointer-events:none}
+.parade .wrap{position:relative;height:100%}
+.parade .zb{position:absolute;right:max(4vw,16px);bottom:-4px;width:54px;height:65px;overflow:visible}
+.parade .zb.shake{animation:sway .5s ease-in-out 2}
+.parade .zb .pile use{transition:opacity .6s}
+.parade .b{position:absolute;left:max(4vw,16px);bottom:0;width:18px;height:22px}
+.parade .b svg{display:block;width:100%;height:100%}
+@media(max-width:900px){.fgrid{grid-template-columns:repeat(4,minmax(0,1fr))}.fbrand{grid-column:1/-1;max-width:none}}
+@media(max-width:700px){.fgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 .three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(20px,2.5vw,32px)}
 .cards{list-style:none;margin:0;padding:0;display:grid;gap:12px}
@@ -253,7 +273,19 @@ footer{border-top:1px solid var(--line);padding:40px 0 48px;color:var(--mute);fo
  <div class="wrap" id="head"></div>
 </header>
 <main class="wrap" id="view"><p class="empty">Loading the index&hellip;</p></main>
-<footer><div class="wrap foot"><span class="pw">Powered by <a href="https://github.com/maola-lang/zerla" target="_blank" rel="noopener" title="zerla on GitHub"><b>Zerla</b><img src="logo.svg" alt="" width="24" height="24"></a> for <a href="https://github.com/maola-lang/maola" target="_blank" rel="noopener" title="Maola on GitHub"><b>Maola</b><svg viewBox="14 6 172 234" width="18" height="22" aria-hidden="true"><path d="M100 62 C150 56 186 86 178 132 C170 182 125 216 100 234 C75 216 30 182 22 132 C14 86 50 56 100 62 Z" fill="#D7263D"/><path d="M43 75 C43 59 50 53 64 53 L82 53 C94 53 100 45 100 20 C100 45 106 53 118 53 L136 53 C150 53 157 59 157 75" fill="none" stroke="#2E7D4F" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/></svg></a></span><span class="own" id="owner"></span></div></footer>
+<footer>
+ <div class="parade" aria-hidden="true"><div class="wrap"><svg class="zb" viewBox="0 0 200 240"><defs><g id="zbb"><path d="M100 62 C150 56 186 86 178 132 C170 182 125 216 100 234 C75 216 30 182 22 132 C14 86 50 56 100 62 Z" fill="#D7263D"/><path d="M43 75 C43 59 50 53 64 53 L82 53 C94 53 100 45 100 20 C100 45 106 53 118 53 L136 53 C150 53 157 59 157 75" fill="none" stroke="#2E7D4F" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/><g fill="#FFE1D2"><ellipse cx="70" cy="100" rx="6" ry="8"/><ellipse cx="108" cy="94" rx="6" ry="8"/><ellipse cx="144" cy="108" rx="6" ry="8"/><ellipse cx="92" cy="134" rx="6" ry="8"/><ellipse cx="130" cy="146" rx="6" ry="8"/></g></g><clipPath id="zbbody"><path d="M22 84 L178 84 L150 216 Q100 236 50 216 Z"/></clipPath></defs><ellipse cx="100" cy="84" rx="80" ry="14" fill="#8A5A22" stroke="#F0C77A" stroke-width="8"/><g class="pile"></g><path d="M22 84 L178 84 L150 216 Q100 236 50 216 Z" fill="#D9A55B"/><g clip-path="url(#zbbody)" fill="none"><g stroke="#C38E45" stroke-width="4"><path d="M48 84 L66 230"/><path d="M74 84 L83 230"/><path d="M100 84 L100 232"/><path d="M126 84 L117 230"/><path d="M152 84 L134 230"/></g><g stroke="#B07A35" stroke-width="6" stroke-linecap="round"><path d="M10 112 Q100 128 190 112"/><path d="M10 142 Q100 158 190 142"/><path d="M10 172 Q100 188 190 172"/><path d="M10 202 Q100 218 190 202"/></g></g><path d="M20 84 A80 14 0 0 0 180 84" fill="none" stroke="#B07A35" stroke-width="12" stroke-linecap="round"/><path d="M20 84 A80 14 0 0 0 180 84" fill="none" stroke="#F0C77A" stroke-width="7" stroke-linecap="round"/><g fill="none" stroke="#2E7D4F" stroke-width="10" stroke-linecap="round"><path d="M40 92 C30 130 34 170 54 200"/><path d="M160 92 C170 130 166 170 146 200"/></g></svg></div></div>
+ <div class="wrap">
+  <div class="fgrid">
+   <div class="fbrand"><a class="fn" href="#home"><img src="logo.svg" alt=""><b id="fname">zerla</b></a><p id="fdesc">The packages of Maola: each version a git tag of its author, packed once and kept forever.</p></div>
+   <nav class="fcol" aria-label="Packages"><h3>Packages</h3><ul><li><a href="#home">Search</a></li><li><a href="#publish">Publish</a></li><li><a href="config.json">The index</a></li></ul></nav>
+   <nav class="fcol" aria-label="Registry"><h3>Registry</h3><ul id="freg"></ul></nav>
+   <nav class="fcol" aria-label="Policies" id="fpolc" hidden><h3>Policies</h3><ul id="fpol"></ul></nav>
+   <nav class="fcol" aria-label="Project"><h3>Project</h3><ul><li><a href="https://github.com/maola-lang/maola" target="_blank" rel="noopener">Maola</a></li><li><a href="https://github.com/maola-lang/zerla" target="_blank" rel="noopener">zerla</a></li><li><a href="https://github.com/maola-lang/zerla/blob/main/docs/how-it-works.md" target="_blank" rel="noopener">How it works</a></li></ul></nav>
+  </div>
+  <div class="fbot"><span class="own" id="owner"></span><span class="pw">Powered by <a href="https://github.com/maola-lang/zerla" target="_blank" rel="noopener" title="zerla on GitHub"><img src="logo.svg" alt="">zerla</a> for <a href="https://github.com/maola-lang/maola" target="_blank" rel="noopener" title="Maola on GitHub"><svg viewBox="14 6 172 234" width="18" height="22" aria-hidden="true"><path d="M100 62 C150 56 186 86 178 132 C170 182 125 216 100 234 C75 216 30 182 22 132 C14 86 50 56 100 62 Z" fill="#D7263D"/><path d="M43 75 C43 59 50 53 64 53 L82 53 C94 53 100 45 100 20 C100 45 106 53 118 53 L136 53 C150 53 157 59 157 75" fill="none" stroke="#2E7D4F" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/></svg>Maola</a></span></div>
+ </div>
+</footer>
 <script>
 {
 const safe=s=>/^https?:\/\//i.test(String(s??''))?String(s):'#';
@@ -500,14 +532,61 @@ function applyConfig(){
   (S.links||[]).slice().reverse().forEach(l=>nav.insertAdjacentHTML('afterbegin','<a class="lnk" href="'+esc(safe(l.url))+'" target="_blank" rel="noopener">'+esc(l.text)+'</a>'));
   // The owner of the registry in the footer, with its site: the company that runs it.
   const ow=S.owner||{};
-  if(ow.name)document.getElementById('owner').innerHTML=ow.url?'<a href="'+esc(safe(ow.url))+'" target="_blank" rel="noopener">'+esc(ow.name)+'</a>':esc(ow.name);
+  const nm=ow.name||CFG.name||'zerla';
+  document.getElementById('owner').innerHTML='&copy; '+new Date().getFullYear()+' '+(ow.url?'<a href="'+esc(safe(ow.url))+'" target="_blank" rel="noopener">'+esc(nm)+'</a>':esc(nm));
+  // The footer: the name and description of the registry, and its own links: the repository, a request, [site] links.
+  document.getElementById('fname').textContent=CFG.name||'zerla';
+  if(S.description)document.getElementById('fdesc').textContent=S.description;
+  const pol=S.policies||[];
+  if(pol.length){document.getElementById('fpol').innerHTML=pol.map(n=>'<li><a href="#policies/'+esc(n)+'">'+esc(POLNAME[n]||n)+'</a></li>').join('');document.getElementById('fpolc').hidden=false}
+  const li=(u,t)=>'<li><a href="'+esc(safe(u))+'" target="_blank" rel="noopener">'+esc(t)+'</a></li>';
+  document.getElementById('freg').innerHTML=(R.repository?li(R.repository,'Repository'):'')+(R.issues?li(R.issues,'Open a request'):'')+(R.repository?li(R.repository.replace(/\/$/,'')+'/issues','Requests'):'')+(S.links||[]).map(l=>li(l.url,l.text)).join('');
   const gh=document.querySelector('nav a.gh');
   if(R.repository){gh.href=safe(R.repository);gh.target='_blank';gh.rel='noopener';gh.title=gh.ariaLabel='The registry: '+(R.path||R.repository);
     if(!/^https:\/\/github\.com\//.test(R.repository))gh.innerHTML=IC.repo.replace(/width="20" height="20"/,'width="24" height="24"')}
   else gh.remove();
 }
+// The parade of the footer: a strawberry hops along the top slat and jumps into the zerla; the zerla fills up, shakes
+// and empties. Only while the footer is on screen, and never with reduced motion: then the zerla stays full.
+{
+  const lane=document.querySelector('.parade .wrap'),zb=lane.querySelector('.zb'),pile=zb.querySelector('.pile');
+  const SPOTS=[[62,64],[110,66],[86,52],[132,50],[54,40],[104,36],[78,24]],BERRY='<svg viewBox="14 6 172 234">'+zb.querySelector('#zbb').innerHTML+'</svg>';
+  let n=0,seen=false,busy=false;
+  const add=()=>{const [x,y]=SPOTS[n++];pile.insertAdjacentHTML('beforeend','<use href="#zbb" transform="translate('+x+' '+y+') scale(.3) rotate('+((n*37)%50-25)+' 100 130)"/>')};
+  const empty=()=>{busy=true;zb.classList.add('shake');pile.querySelectorAll('use').forEach(u=>u.style.opacity=0);
+    setTimeout(()=>{pile.innerHTML='';n=0;zb.classList.remove('shake');busy=false},1100)};
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches||!lane.animate){while(n<SPOTS.length)add()}
+  else{
+    new IntersectionObserver(e=>{seen=e[0].isIntersecting}).observe(document.querySelector('footer'));
+    const hop=()=>{
+      if(!seen||busy||document.hidden||n>=SPOTS.length)return;
+      const b=document.createElement('div');b.className='b';b.innerHTML=BERRY;lane.appendChild(b);
+      const inner=b.firstChild,L=b.getBoundingClientRect().left,Z=zb.getBoundingClientRect(),dx=Z.left-L-6,speed=150;
+      const hopping=inner.animate([{transform:'translateY(0) scaleY(.9)'},{transform:'translateY(-16px) scaleY(1.05)',offset:.5},{transform:'translateY(0) scaleY(.9)'}],{duration:420,iterations:Infinity,easing:'ease-in-out'});
+      const walk=b.animate([{transform:'translateX(0)'},{transform:'translateX('+dx+'px)'}],{duration:dx/speed*1000,easing:'linear'});
+      walk.onfinish=()=>{hopping.cancel();
+        const mx=Z.left+Z.width/2-L-9,my=-(Z.height*.62);
+        b.animate([{transform:'translate('+dx+'px,0)'},{transform:'translate('+(dx+mx)/2+'px,'+(my-34)+'px) rotate(160deg)',offset:.55},{transform:'translate('+mx+'px,'+my+'px) rotate(300deg) scale(.6)'}],{duration:650,easing:'ease-out',fill:'forwards'}).onfinish=()=>{
+          b.remove();add();if(n>=SPOTS.length)setTimeout(empty,1800)}};
+    };
+    setInterval(hop,1500);
+  }
+}
+// The policies of the registry: policies/<name>.md on pages, written by the bot from policies/ of the registry.
+const POLNAME={security:'Security',usage:'Usage',privacy:'Privacy'};
+async function renderPolicy(n){
+  const t=POLNAME[n]||n;document.title=t+' · '+TITLE;
+  head.innerHTML='<div class="pkghead" style="padding-bottom:32px"><div class="crumbs"><a href="#home">Packages</a> / Policies</div><h1 style="font-family:Sora,sans-serif">'+esc(t)+'</h1></div>';
+  view.innerHTML='<article class="readme" id="readme"><p class="empty">Loading&hellip;</p></article>';
+  let text=null;try{const r=await fetch('policies/'+encodeURIComponent(n)+'.md');if(r.ok)text=await r.text()}catch(e){}
+  if(location.hash!=='#policies/'+n)return;
+  const a=document.getElementById('readme');
+  if(text===null){a.innerHTML='<p class="empty">This registry has no '+esc(t.toLowerCase())+' policy.</p>';return}
+  const [h,lib]=await Promise.all([hljsReady,mdReady]);HL=h;
+  a.innerHTML=renderReadme(text.replace(/^(\s*<!--[\s\S]*?-->\s*)*#\s[^\n]*\n/,''),{},lib);
+}
 function renderPublish(){
-  document.title='Publish &middot; '+TITLE;
+  document.title='Publish · '+TITLE;
   head.innerHTML='<div class="pkghead" style="padding-bottom:32px"><div class="crumbs"><a href="#home">Packages</a> / Publish</div><h1 style="font-family:Sora,sans-serif">Publish a package</h1><p>The code stays in the author\'s repository; zerla keeps only the data of each version.</p></div>';
   view.innerHTML='<div class="cols"><section><ol class="steps"><li><strong>The tag.</strong> A version is born from a tag in the repository: <code>v1.2.0</code>, or <code>packages/db/sqlite/v0.1.0</code> in a repository with several packages.</li><li><strong><code>maola publish</code>.</strong> Runs on your machine the same checks as the bot (name, owner, <code>publish</code>, <code>[patch]</code>, dependencies, <code>maola check</code>), then opens the issue on <code>'+esc((CFG.registry||{}).path||'the registry')+'</code> with the fields filled in.</li><li><strong>The bot.</strong> Clones the tag, computes the hash of the content and runs <code>maola check</code> in a container with no network and no token.</li><li><strong>The version.</strong> If it passes, the bot opens the PR that adds <code>&lt;name&gt;/&lt;version&gt;.toml</code> and closes the issue. If not, it comments with the error.</li><li><strong>The page.</strong> At every merge the site regenerates <code>search.json</code> and <code>index/&lt;name&gt;.json</code>: this page reads them, and so does <code>maola deps add</code>.</li></ol></section><aside class="side"><div class="box"><h2>Naming rules</h2><dl><dt>domain</dt><dd><code>corsinvest.it/pve</code></dd><dt>account</dt><dd><code>github.com/dcorsini/pve</code></dd><dt>official</dt><dd><code>maola/pkg/db/sqlite</code></dd><dt>never</dt><dd><code>local/...</code>, a name with no owner, a name that is the start of another</dd></dl></div></aside></div>';
 }
@@ -628,6 +707,7 @@ async function renderPkg(p,tab,vid){
 function route(){
   const h=location.hash.slice(1);window.scrollTo(0,0);
   if(h==='publish')return renderPublish();
+  if(h.startsWith('policies/'))return renderPolicy(h.slice(9));
   if(byId[h])return renderPkg(byId[h],'readme');
   const k=h.indexOf('--');if(k>0&&byId[h.slice(0,k)])return renderPkg(byId[h.slice(0,k)],'readme',h.slice(k+2));
   renderHome();

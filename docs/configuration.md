@@ -68,6 +68,12 @@ All optional: without it the page shows the name and the zerla basket.
 | `banner` | `""` | a line above the header, for a notice: plain text, no HTML; a reader closes it with its button, and it comes back when the text changes |
 | `banner_link` | `""` | where the banner leads, optional |
 | `links` | `[]` | links in the header, before Publish, `{ text, url }` each: the intranet, the support of a company |
+| `contact` | the issues of the registry | an address for the registry, written in the policies: `"registry@acme.example"` |
+| `security_contact` | none | where a security problem is reported, privately: `"security@acme.example"`. Without it the Security page says the registry has none yet |
+
+The footer shows a column Policies with the files of `policies/`: `security.md`, `usage.md`, `privacy.md`, texts of
+zerla to start from. Edit them for your registry, or delete one to take it off the site. In them `{{registry}}`,
+`{{owner}}`, `{{repository}}`, `{{contact}}` and `{{security}}` become the values of this registry.
 
 The links to the registry (the icon in the header, "Report this package", the Publish page) need no key: the bot
 writes them from where the registry runs, and the icon is GitHub's only on GitHub.

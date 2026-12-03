@@ -7,7 +7,7 @@
 on:
   push:
     branches: [main]
-    paths: [zerla.toml, archives.toml, "site/**", "tools/**"]
+    paths: [zerla.toml, archives.toml, "site/**", "tools/**", "policies/**"]
   schedule:
     - cron: "*/30 * * * *"
   workflow_dispatch:

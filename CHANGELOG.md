@@ -3,6 +3,12 @@
 
 # Changelog
 
+## v0.3.2
+
+- The footer: the registry and its description, columns of links (Packages, Registry, Policies, Project), the owner and "Powered by" on the last line; three slats in place of the fade, and strawberries that hop along them into the zerla (still with reduced motion).
+- `policies/`: security, usage and privacy, texts to start from, on the site at `#policies/<name>`. `[site] contact` and `security_contact` in `zerla.toml`. A registry that edits them adds `policies/** merge=ours` to `.gitattributes` (docs/update.md).
+- The title of the tab on the Publish page reads `Publish · <title>`, not `&middot;`.
+
 ## v0.3.1
 
 - `docs/setup.md`: the proxy `/forge/` passes only a Markdown file at a commit, as plain text in a sandbox. Change the nginx block of your registry: the old one served any file of the host as HTML on the origin of the site.

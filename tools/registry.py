@@ -740,7 +740,36 @@ def site_config(site):
             "banner": config.get("banner", ""), "banner_link": config.get("banner_link", ""),
             "links": [{"text": l.get("text", ""), "url": l.get("url", "")} for l in config.get("links", [])],
             "description": config.get("description", ""),
-            "owner": {"name": config.get("owner", {}).get("name", ""), "url": config.get("owner", {}).get("url", "")}}
+            "owner": {"name": config.get("owner", {}).get("name", ""), "url": config.get("owner", {}).get("url", "")},
+            "contact": config.get("contact", ""), "security_contact": config.get("security_contact", ""),
+            "policies": [n for n in POLICIES if os.path.exists(os.path.join(ROOT, "policies", n + ".md"))]}
+
+
+POLICIES = ["security", "usage", "privacy"]
+
+
+def policies(site):
+    # The policies of the registry, policies/<name>.md: copied to pages with the names of this registry in place of
+    # {{registry}}, {{owner}}, {{repository}}, {{contact}} and {{security}}.
+    config = CONFIG.get("site", {})
+    repository = f"{FORGE}/{ORG}/{REGISTRY}"
+    issues = f"the issues of [{ORG}/{REGISTRY}]({repository}/issues)"
+    contact = config.get("contact", "")
+    contact = f"[{contact}](mailto:{contact})" if "@" in contact else (contact or issues)
+    security = config.get("security_contact", "")
+    security = (f"[{security}](mailto:{security})" if "@" in security else security) or (
+        "the maintainers of the registry: it has no address for this yet, `security_contact` in `zerla.toml`")
+    values = {"registry": CONFIG.get("site", {}).get("title") or CONFIG["registry"]["name"],
+              "owner": config.get("owner", {}).get("name") or f"the maintainers of {ORG}/{REGISTRY}",
+              "repository": f"[{ORG}/{REGISTRY}]({repository})", "contact": contact, "security": security}
+    for name in POLICIES:
+        path = os.path.join(ROOT, "policies", name + ".md")
+        if not os.path.exists(path):
+            continue
+        text = re.sub(r"\{\{(\w+)\}\}", lambda m: values.get(m[1], m[0]), open(path, encoding="utf-8").read())
+        os.makedirs(os.path.join(site, "policies"), exist_ok=True)
+        with open(os.path.join(site, "policies", name + ".md"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
 
 
 def index():
@@ -851,6 +880,7 @@ def index():
     for file in os.listdir(os.path.join(ROOT, "site")):
         with open(os.path.join(ROOT, "site", file), "rb") as src, open(os.path.join(site, file), "wb") as dst:
             dst.write(src.read())
+    policies(site)
     git("init", "-q", "-b", "pages", cwd=site)
     git("add", ".", cwd=site)
     git("-c", "user.name=zerla-bot", "-c", "user.email=zerla-bot@localhost", "commit", "-q", "-m", "The index", cwd=site)

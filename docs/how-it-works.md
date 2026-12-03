@@ -18,7 +18,7 @@ this repository (main)   packages/<name>/package.toml, versions.toml      <- the
       |
       |  the bot writes the index; every night, the downloads
       v
-branch pages             config.json, search.json, index/, downloads/, readme/, the site
+branch pages             config.json, search.json, index/, downloads/, readme/, policies/, the site
       |
       v
 maola deps add maola/pkg/cli          the site
@@ -33,7 +33,7 @@ and the repository from the workflow (`github.server_url`, `github.repository`),
 | Workflow | When | What |
 |---|---|---|
 | `request.yml` | an issue is opened | `register <name>` or `version <name>`: publishes, answers on the issue, closes it |
-| `scan.yml` | every 30 minutes, a push that changes `zerla.toml`, `archives.toml`, `site/` or `tools/`, or by hand | the round of the tags: every new tag of a registered package becomes a version; then the site again |
+| `scan.yml` | every 30 minutes, a push that changes `zerla.toml`, `archives.toml`, `site/`, `tools/` or `policies/`, or by hand | the round of the tags: every new tag of a registered package becomes a version; then the site again |
 | `stats.yml` | every night at 02:17 UTC, or by hand | the downloads of the day on the branch `stats`, then the index |
 
 ## What a registry holds
@@ -46,6 +46,7 @@ and the repository from the workflow (`github.server_url`, `github.repository`),
 | `archives.toml` | the archives that take nothing more |
 | `tools/registry.py` | the bot (until `maola registry` exists) |
 | `site/` | the page, which reads only the JSON of the index |
+| `policies/` | security, usage and privacy of the registry: texts of zerla to start from, the registry's own once edited |
 
 | Branch | What | History |
 |---|---|---|
@@ -69,4 +70,4 @@ site never asks the host: it reads files already on `pages`.
 ## The site
 
 `site/` is a single page that reads only the JSON of `pages`: `config.json`, `search.json`, `index/<name>.json`,
-`downloads/<name>.json`, `readme/<name>.md`. It never asks the host, so it is a static site anywhere.
+`downloads/<name>.json`, `readme/<name>.md`, `policies/<name>.md`. It never asks the host, so it is a static site anywhere.
