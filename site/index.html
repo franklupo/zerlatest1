@@ -522,7 +522,7 @@ function zip(v){
   return '<p class="hint2 zip"><a href="'+esc(a.url)+'" rel="nofollow noopener">Download '+esc(v.version)+'.zip</a> · '+size(a.size)+'<br><span class="mono" title="sha256 of the zip">sha256 '+esc(a.sha256.slice(0,16))+'…</span></p>';
 }
 // What a project gets from the package besides its code (pacchetti.md, the three roles): the lines to write for a
-// tool and a source generator; an analyzer runs by itself in every build of a project that uses the package.
+// tool and a source generator; an analyzer runs by itself when the package is a dependency of the root (analizzatori.md).
 function gives(d,v){
   const tools=v.tools||[],gens=v.source_generators||[],an=v.analyzers||[];
   if(!tools.length&&!gens.length&&!an.length)return '';
@@ -531,7 +531,7 @@ function gives(d,v){
   return '<div class="box gives"><h2>Extends your project</h2>'
     +(tools.length?'<h3>Tools</h3><p class="hint2">Commands of <code>maola</code>, in <code>[tools]</code>:</p>'+tools.map(t=>line(t.command+' = { package = "'+d.name+'", type = "'+t.type+'" }')).join(''):'')
     +(gens.length?'<h3>Source generators</h3><p class="hint2">In <code>[source-generators]</code>:</p>'+gens.map(g=>line(kebab(g)+' = { by = "'+d.name+'", type = "'+g+'" }')).join(''):'')
-    +(an.length?'<h3>Analyzers</h3><p class="hint2">'+an.map(a=>'<code>'+esc(a)+'</code>').join(', ')+(an.length>1?' run':' runs')+' in every build of a project that uses this package; <code>analyzers = false</code> on the dependency turns '+(an.length>1?'them':'it')+' off.</p>':'')
+    +(an.length?'<h3>Analyzers</h3><p class="hint2">'+an.map(a=>'<code>'+esc(a)+'</code>').join(', ')+(an.length>1?' run':' runs')+' in every build of a project that has this package in <code>[dependencies]</code> or <code>[dev-dependencies]</code>, not through another package. <code>analyzers = false</code> on that line turns '+(an.length>1?'them':'it')+' off, <code>[suppress]</code> one rule.</p>':'')
     +'</div>';
 }
 function side2(d,v){
