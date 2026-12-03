@@ -131,7 +131,9 @@ a.vtag:hover{text-decoration:none;filter:brightness(1.15)}
 .dl .sub{color:var(--mute);font-size:14px;margin:0 0 14px}
 .dl .bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:10px}
 .dl .leg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--ink);flex:1 1 auto}
-.dl .leg span{display:inline-flex;align-items:center;gap:6px}
+.dl .leg button{display:inline-flex;align-items:center;gap:6px;font:inherit;color:inherit;background:none;border:0;padding:2px 0;cursor:pointer}
+.dl .leg button[aria-pressed="false"]{opacity:.4}
+.dl .leg button:hover{text-decoration:underline}
 .dl .leg i{width:10px;height:10px;border-radius:3px;display:inline-block}
 .dl .mode{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .dl .mode button{font:inherit;font-size:13px;padding:4px 10px;background:none;border:0;color:var(--mute);cursor:pointer}
@@ -346,9 +348,9 @@ async function showChart(d){
   const released={};d.versions.forEach(v=>{if(v.date)released[v.version]=v.date.slice(0,10)});
   ser.forEach(x=>{const r=released[x.k];let k=0;if(r){const before=new Date(Date.parse(r+'T00:00:00Z')-864e5).toISOString().slice(0,10);k=days.findIndex(([dt])=>dt>=before);if(k<0)k=days.length}x.s0=k});
   const val=days.map(([,c])=>ser.map(x=>x.f(c)));
-  const total=val.map(r=>r.reduce((a,b)=>a+b,0));
-  let stacked=true;
-  el.innerHTML='<h2>Downloads</h2><p class="sub">'+(none?'No downloads in these '+days.length+' days; '+Object.values(s.totals||{}).reduce((a,b)=>a+b,0).toLocaleString('en-US')+' in all':'Per day, the last '+days.length+' days, counted by the archive host')+'</p><div class="bar"><div class="leg">'+ser.map(x=>'<span><i style="background:'+x.c+'"></i>'+esc(x.k)+'</span>').join('')+'</div><div class="mode" role="group" aria-label="Display"><button type="button" data-m="1" aria-pressed="true">Stacked</button><button type="button" data-m="0" aria-pressed="false">Unstacked</button></div></div><div class="plot"><svg viewBox="0 0 720 240" role="img" aria-label="Downloads per day of '+esc(d.name)+'"></svg><div class="tip"></div></div>';
+  // A click on a version in the legend shows only that version, a second click all again; the colors stay.
+  let stacked=true,only=-1;
+  el.innerHTML='<h2>Downloads</h2><p class="sub">'+(none?'No downloads in these '+days.length+' days; '+Object.values(s.totals||{}).reduce((a,b)=>a+b,0).toLocaleString('en-US')+' in all':'Per day, the last '+days.length+' days, counted by the archive host')+'</p><div class="bar"><div class="leg" role="group" aria-label="Versions">'+ser.map((x,j)=>'<button type="button" data-k="'+j+'" aria-pressed="true" title="Only this version; again for all"><i style="background:'+x.c+'"></i>'+esc(x.k)+'</button>').join('')+'</div><div class="mode" role="group" aria-label="Display"><button type="button" data-m="1" aria-pressed="true">Stacked</button><button type="button" data-m="0" aria-pressed="false">Unstacked</button></div></div><div class="plot"><svg viewBox="0 0 720 240" role="img" aria-label="Downloads per day of '+esc(d.name)+'"></svg><div class="tip"></div></div>';
   const svg=el.querySelector('svg'),tip=el.querySelector('.tip'),W=720,H=240,L=44,R=8,T=8,B=24,pw=W-L-R,ph=H-T-B;
   const X=i=>L+(days.length<2?pw/2:i*pw/(days.length-1));
   // A smooth line through the points that never overshoots them (monotone cubic, Fritsch-Carlson): a day is never
@@ -363,15 +365,16 @@ async function showChart(d){
   }
   function nice(m){if(m<=0)return 4;const p=Math.pow(10,Math.floor(Math.log10(m/4))),st=Math.max(1,[1,2,2.5,5,10].map(k=>k*p).find(k=>k*4>=m));return Math.ceil(st)*4}
   function draw(){
-    const max=nice(stacked?Math.max(...total):Math.max(...val.flat())),Y=v=>T+ph-v/max*ph;
+    const on=j=>only<0||only===j,vals=val.map(r=>r.map((v,j)=>on(j)?v:0)),total=vals.map(r=>r.reduce((a,b)=>a+b,0));
+    const max=nice(stacked?Math.max(...total):Math.max(...vals.flat())),Y=v=>T+ph-v/max*ph;
     let g='';
     for(let k=0;k<=4;k++){const v=max*k/4,y=Y(v);g+='<line class="grid" x1="'+L+'" x2="'+(W-R)+'" y1="'+y+'" y2="'+y+'"/><text class="ax" x="'+(L-6)+'" y="'+(y+4)+'" text-anchor="end">'+short(Math.round(v))+'</text>'}
-    const few=days.length<=31;days.forEach(([dt],i)=>{if(few?(days.length-1-i)%7===0:dt.slice(8)==='01'){const t=new Date(dt+'T00:00:00').toLocaleDateString('en-GB',few?{day:'numeric',month:'short'}:{month:'short'});g+='<text class="ax" x="'+X(i)+'" y="'+(H-6)+'" text-anchor="'+(i===0?'start':i===days.length-1?'end':'middle')+'">'+t+'</text>'}});
+    const few=days.length<=31;days.forEach(([dt],i)=>{if(few?(days.length-1-i)%7===0||i===0&&(days.length<=7||(days.length-1)%7>=3):dt.slice(8)==='01'){const t=new Date(dt+'T00:00:00').toLocaleDateString('en-GB',few?{day:'numeric',month:'short'}:{month:'short'});g+='<text class="ax" x="'+X(i)+'" y="'+(H-6)+'" text-anchor="'+(i===0?'start':i===days.length-1?'end':'middle')+'">'+t+'</text>'}});
     // As crates.io: each version a 2px line over a light area down to zero and a point on every day, drawn from the
     // day before its release; stacked adds the versions below it. The topmost band is drawn first, so none hides one.
-    const ys=ser.map((x,j)=>val.map((r,i)=>stacked?r.slice(0,j+1).reduce((a,b)=>a+b,0):r[j]));
+    const ys=ser.map((x,j)=>vals.map((r,i)=>stacked?r.slice(0,j+1).reduce((a,b)=>a+b,0):r[j]));
     const pts=j=>ys[j].map((v,i)=>[X(i),Y(v)]).slice(ser[j].s0);
-    for(let j=ser.length-1;j>=0;j--){const q=pts(j);if(!q.length)continue;
+    for(let j=ser.length-1;j>=0;j--){const q=pts(j);if(!q.length||!on(j))continue;
       g+='<path d="'+smooth(q)+'L'+q[q.length-1][0].toFixed(1)+','+Y(0)+'L'+q[0][0].toFixed(1)+','+Y(0)+'Z" fill="'+ser[j].c+'" fill-opacity=".22"/>'
         +'<path d="'+smooth(q)+'" fill="none" stroke="'+ser[j].c+'" stroke-width="2" stroke-linejoin="round"/>'
         +q.map(o=>'<circle cx="'+o[0].toFixed(1)+'" cy="'+o[1].toFixed(1)+'" r="'+(days.length>45?2:3)+'" fill="'+ser[j].c+'"/>').join('')}
@@ -381,12 +384,13 @@ async function showChart(d){
     hit.addEventListener('mousemove',e=>{
       const b=svg.getBoundingClientRect(),x=(e.clientX-b.left)*W/b.width,i=Math.max(0,Math.min(days.length-1,Math.round((x-L)/pw*(days.length-1))));
       cross.setAttribute('x1',X(i));cross.setAttribute('x2',X(i));cross.setAttribute('opacity','.35');
-      hov.innerHTML=ser.map((x_,j)=>i<x_.s0?'':'<circle cx="'+X(i).toFixed(1)+'" cy="'+Y(ys[j][i]).toFixed(1)+'" r="5" fill="'+x_.c+'" stroke="var(--bg)" stroke-width="2"/>').join('');
-      tip.innerHTML='<b>'+esc(fmtDate(days[i][0]))+'</b>'+ser.map((s_,j)=>({s:s_,v:val[i][j]})).filter((o,j)=>i>=ser[j].s0).reverse().map(o=>'<div><span><i style="background:'+o.s.c+'"></i>'+esc(o.s.k)+'</span><span class="mono">'+o.v.toLocaleString('en-US')+'</span></div>').join('')+'<div class="tot"><span>Total</span><span class="mono">'+total[i].toLocaleString('en-US')+'</span></div>';
+      hov.innerHTML=ser.map((x_,j)=>i<x_.s0||!on(j)?'':'<circle cx="'+X(i).toFixed(1)+'" cy="'+Y(ys[j][i]).toFixed(1)+'" r="5" fill="'+x_.c+'" stroke="var(--bg)" stroke-width="2"/>').join('');
+      tip.innerHTML='<b>'+esc(fmtDate(days[i][0]))+'</b>'+ser.map((s_,j)=>({s:s_,v:val[i][j]})).filter((o,j)=>i>=ser[j].s0&&on(j)).reverse().map(o=>'<div><span><i style="background:'+o.s.c+'"></i>'+esc(o.s.k)+'</span><span class="mono">'+o.v.toLocaleString('en-US')+'</span></div>').join('')+'<div class="tot"><span>Total</span><span class="mono">'+total[i].toLocaleString('en-US')+'</span></div>';
       tip.style.display='block';const px=X(i)*b.width/W,w=tip.offsetWidth;tip.style.left=(px+12+w>b.width?px-12-w:px+12)+'px'});
     hit.addEventListener('mouseleave',()=>{tip.style.display='none';cross.setAttribute('opacity','0');hov.innerHTML=''});
   }
   el.querySelectorAll('[data-m]').forEach(b=>b.addEventListener('click',()=>{stacked=b.dataset.m==='1';el.querySelectorAll('[data-m]').forEach(o=>o.setAttribute('aria-pressed',String(o===b)));draw()}));
+  el.querySelectorAll('[data-k]').forEach(b=>b.addEventListener('click',()=>{const k=+b.dataset.k;only=only===k?-1:k;el.querySelectorAll('[data-k]').forEach(o=>o.setAttribute('aria-pressed',String(only<0||+o.dataset.k===only)));draw()}));
   draw();
 }
 // The strawberry of the hero jumps when clicked; clicks close together make it jump higher, up to a limit.
@@ -512,7 +516,7 @@ function side2(d,v){
   const all_=d.versions.reduce((a,x)=>a+(x.downloads||0),0);
   const days=Math.max(1,(Date.now()-new Date(d.versions[0].date))/864e5);
   const flag=(ok,t,h)=>'<li class="'+(ok?'ok':'no')+'" title="'+esc(h)+'">'+(ok?'✓':'✕')+' <span>'+esc(t)+'</span></li>';
-  return '<div class="box"><h2>Downloads</h2><dl><dt>All time</dt><dd class="mono">'+all_.toLocaleString('en-US')+'</dd><dt>This version</dt><dd class="mono">'+(v.downloads||0).toLocaleString('en-US')+'</dd><dt>Per day</dt><dd class="mono">'+Math.round(all_/days).toLocaleString('en-US')+'</dd></dl></div>'
+  return '<div class="box"><h2>Downloads</h2><dl><dt>All time</dt><dd class="mono">'+all_.toLocaleString('en-US')+'</dd><dt>This version</dt><dd class="mono">'+(v.downloads||0).toLocaleString('en-US')+'</dd>'+(days>=7?'<dt>Per day</dt><dd class="mono">'+Math.round(all_/days).toLocaleString('en-US')+'</dd>':'')+'</dl></div>'
     +'<div class="box"><h2>Details</h2><ul class="flags">'
     +flag(true,'Valid maola.toml','The manifest of the tag was read by the bot.')
     +flag(true,'Tagged version','Every version is a git tag: the same commit for everyone.')
