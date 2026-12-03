@@ -336,7 +336,9 @@ async function showChart(d){
   const days=s.days.slice(-90);if(!days.length)return;
   const sum={};days.forEach(([,c])=>{for(const v in c)sum[v]=(sum[v]||0)+c[v]});
   // Color follows the version, newest first: the same version keeps its color in both modes.
-  const top=Object.keys(sum).sort((a,b)=>sum[b]-sum[a]).slice(0,5).sort((a,b)=>cmpv(b,a));
+  // No download in these days: the line at zero of the latest version, as crates.io, and the total in the subtitle.
+  const none=!Object.keys(sum).length,latestV=[...d.versions].reverse().find(v=>!v.yanked)||d.versions[d.versions.length-1];
+  const top=none?[latestV.version]:Object.keys(sum).sort((a,b)=>sum[b]-sum[a]).slice(0,5).sort((a,b)=>cmpv(b,a));
   const rest=Object.keys(sum).filter(v=>!top.includes(v));
   const ser=top.map((v,i)=>({k:v,c:'var(--s'+(i+1)+')',f:c=>c[v]||0}));
   if(rest.length)ser.push({k:'Other',c:'var(--s6)',f:c=>rest.reduce((a,v)=>a+(c[v]||0),0)});
@@ -346,7 +348,7 @@ async function showChart(d){
   const val=days.map(([,c])=>ser.map(x=>x.f(c)));
   const total=val.map(r=>r.reduce((a,b)=>a+b,0));
   let stacked=true;
-  el.innerHTML='<h2>Downloads</h2><p class="sub">Per day, the last '+days.length+' days, counted by the archive host</p><div class="bar"><div class="leg">'+ser.map(x=>'<span><i style="background:'+x.c+'"></i>'+esc(x.k)+'</span>').join('')+'</div><div class="mode" role="group" aria-label="Display"><button type="button" data-m="1" aria-pressed="true">Stacked</button><button type="button" data-m="0" aria-pressed="false">Unstacked</button></div></div><div class="plot"><svg viewBox="0 0 720 240" role="img" aria-label="Downloads per day of '+esc(d.name)+'"></svg><div class="tip"></div></div>';
+  el.innerHTML='<h2>Downloads</h2><p class="sub">'+(none?'No downloads in these '+days.length+' days; '+Object.values(s.totals||{}).reduce((a,b)=>a+b,0).toLocaleString('en-US')+' in all':'Per day, the last '+days.length+' days, counted by the archive host')+'</p><div class="bar"><div class="leg">'+ser.map(x=>'<span><i style="background:'+x.c+'"></i>'+esc(x.k)+'</span>').join('')+'</div><div class="mode" role="group" aria-label="Display"><button type="button" data-m="1" aria-pressed="true">Stacked</button><button type="button" data-m="0" aria-pressed="false">Unstacked</button></div></div><div class="plot"><svg viewBox="0 0 720 240" role="img" aria-label="Downloads per day of '+esc(d.name)+'"></svg><div class="tip"></div></div>';
   const svg=el.querySelector('svg'),tip=el.querySelector('.tip'),W=720,H=240,L=44,R=8,T=8,B=24,pw=W-L-R,ph=H-T-B;
   const X=i=>L+(days.length<2?pw/2:i*pw/(days.length-1));
   // A smooth line through the points that never overshoots them (monotone cubic, Fritsch-Carlson): a day is never
