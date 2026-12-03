@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Corsinvest Srl -->
+
 # <img src="site/logo.svg" alt="" height="44" align="top"> zerla
 
 **zerla** is a package registry for [Maola <img src="docs/maola.svg" alt="" height="18">](https://github.com/maola-lang/maola) with no server and no database: a git

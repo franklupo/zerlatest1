@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Corsinvest Srl
+#
 # The downloads of the night: download_count of every archive, the difference with the night before on the
 # branch "stats", then the index with downloads/<name>.json for the chart of the site.
 on:

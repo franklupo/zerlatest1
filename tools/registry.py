@@ -5,6 +5,7 @@
 #   stats           the downloads of the night on the branch "stats", then the index
 #   issue           handles the issue of the event (register <name> / version <name>)
 #   scan [name]     finds the new tags of the registered packages and publishes them
+#   update          opens a pull request with the newest version of zerla
 #   index           writes the branch "pages": config.json, search.json, index/<name>.json
 import datetime, hashlib, io, shutil, json, os, re, subprocess, sys, tempfile, tomllib, urllib.error, urllib.parse, urllib.request, zipfile
 
@@ -574,6 +575,67 @@ def index():
     git("push", "-q", "-f", authed(f"{FORGE}/{ORG}/{REGISTRY}.git"), "pages", cwd=site)
 
 
+def update():
+    # A new version of zerla for this registry (docs/update.md): the tags of [update] from, the newest not merged yet
+    # becomes a branch zerla-<tag> with the merge, and a pull request with what changes from CHANGELOG.md. A conflict is
+    # an issue for a maintainer; the bot never merges into main by itself.
+    source = CONFIG.get("update", {}).get("from", "https://github.com/maola-lang/zerla")
+    git("fetch", "-q", "--no-tags", source, "+refs/tags/v*:refs/tags/zerla/v*")
+    tags = sorted((t[len("zerla/"):] for t in git("tag", "-l", "zerla/v*").splitlines() if SEMVER.match(t[len("zerla/v"):])),
+                  key=lambda t: version_key(t[1:]))
+    if not tags:
+        print(f"no version of zerla at {source}")
+        return
+    latest = tags[-1]
+
+    def merged(tag):
+        return subprocess.run(["git", "merge-base", "--is-ancestor", f"zerla/{tag}", "HEAD"], cwd=ROOT).returncode == 0
+
+    if merged(latest):
+        print(f"zerla {latest}: up to date")
+        return
+    current = next((t for t in reversed(tags) if merged(t)), None)
+    if current is None:
+        raise SystemExit("this registry has no version of zerla in its history: the first merge is by hand (docs/update.md)")
+    branch = f"zerla-{latest}"
+    if any(p["head"]["ref"] == branch for p in api("GET", f"/repos/{ORG}/{REGISTRY}/pulls?state=open&limit=50") or []):
+        print(f"zerla {latest}: the pull request is already open")
+        return
+    bot = ["-c", "user.name=zerla-bot", "-c", "user.email=zerla-bot@localhost"]
+    git("checkout", "-q", "-B", branch)
+    git("config", "merge.ours.driver", "true")
+    attributes = os.path.join(ROOT, ".gitattributes")
+    if "README.md merge=ours" not in (open(attributes).read() if os.path.exists(attributes) else ""):
+        with open(attributes, "a", newline="\n") as f:
+            f.write("README.md merge=ours\n")
+        git("add", ".gitattributes")
+        git(*bot, "commit", "-q", "-m", "Keep the README of the registry in a merge of zerla")
+    if subprocess.run(["git", *bot, "merge", "-q", "--no-edit", "-m", f"zerla {latest}", f"zerla/{latest}"],
+                      cwd=ROOT, capture_output=True).returncode != 0:
+        files = git("diff", "--name-only", "--diff-filter=U").splitlines()
+        git("merge", "--abort")
+        title = f"zerla {latest}: the merge conflicts"
+        issues = api("GET", f"/repos/{ORG}/{REGISTRY}/issues?state=open&type=issues&limit=50") or []
+        if not any(i["title"] == title for i in issues):
+            api("POST", f"/repos/{ORG}/{REGISTRY}/issues", {"title": title, "body":
+                f"Merging zerla {latest} conflicts in:\n\n" + "\n".join(f"- `{f}`" for f in files) +
+                "\n\nMerge it by hand: docs/update.md."})
+        print(title)
+        return
+    git("push", "-q", "-f", authed(f"{FORGE}/{ORG}/{REGISTRY}.git"), branch)
+    # What changes: the sections of CHANGELOG.md newer than the version of this registry.
+    changelog = git("show", f"zerla/{latest}:CHANGELOG.md")
+    sections = []
+    for part in changelog.split("\n## ")[1:]:
+        head = part.split("\n")[0].strip()
+        if head.startswith("v") and SEMVER.match(head[1:]) and version_key(head[1:]) > version_key(current[1:]):
+            sections.append("## " + part.strip())
+    body = (f"zerla {current} to {latest}, from {source}.\n\n" + "\n\n".join(sections) +
+            "\n\nMerging it changes `tools/` and `site/`: `scan.yml` writes the site again.")
+    api("POST", f"/repos/{ORG}/{REGISTRY}/pulls", {"head": branch, "base": "main", "title": f"zerla {latest}", "body": body})
+    print(f"zerla {latest}: pull request opened")
+
+
 def can_write(user, repository):
     owner, repo = repository.rstrip("/").split("/")[-2:]
     permission = api("GET", f"/repos/{owner}/{repo}/collaborators/{user}/permission")
@@ -641,5 +703,7 @@ if __name__ == "__main__":
     elif command == "stats":
         stats()
         index()
+    elif command == "update":
+        update()
     elif command == "index":
         index()

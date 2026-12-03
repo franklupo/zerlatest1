@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Corsinvest Srl -->
+
 # Update
 
 A registry takes a new version of zerla by merging this repository. The files of zerla (`tools/`, `site/`,
@@ -27,7 +30,22 @@ git fetch zerla --tags
 git merge v0.1.0 --allow-unrelated-histories
 ```
 
-## Every next version
+## Every next version, by itself
+
+`update.yml` runs every Monday, or by hand: it fetches the tags of zerla, and when one is newer than what the
+registry has merged it opens a pull request `zerla vX.Y.Z` from a branch `zerla-vX.Y.Z`, with the sections of
+`CHANGELOG.md` that are new. A maintainer reads it and merges it; the bot never merges into `main` by itself. A merge
+that conflicts becomes an issue with the files, to merge by hand. Where zerla comes from is `[update] from` of
+`zerla.toml`, `https://github.com/maola-lang/zerla` by default:
+
+```toml
+[update]
+from = "https://github.com/maola-lang/zerla"
+```
+
+The first merge stays by hand (above): the workflow comes with it.
+
+## Every next version, by hand
 
 ```shell
 git fetch zerla --tags

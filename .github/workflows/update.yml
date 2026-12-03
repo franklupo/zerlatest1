@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Corsinvest Srl
+#
+# A new version of zerla: every Monday, or by hand, a pull request with the newest tag of [update] from of
+# zerla.toml (github.com/maola-lang/zerla by default) and what changes; a maintainer reads it and merges it.
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: The update
+        env:
+          FORGE_URL: ${{ github.server_url }}
+          REGISTRY_REPOSITORY: ${{ github.repository }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          git clone -q "${FORGE_URL/:\/\//://x-access-token:${REGISTRY_TOKEN}@}/${REGISTRY_REPOSITORY}.git" registry
+          cd registry
+          [ -f zerla.toml ] || { echo "no zerla.toml: the registry is not configured yet"; exit 0; }
+          python3 tools/registry.py update

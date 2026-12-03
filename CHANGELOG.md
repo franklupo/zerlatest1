@@ -1,7 +1,12 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Corsinvest Srl -->
+
 # Changelog
 
-## Next
+## v0.2.0
 
+- `update.yml`: every Monday, or by hand, a pull request with the newest version of zerla and what changes; a conflict is an issue.
+- Every file with its license header, and `LICENSE`.
 - `[site]`: `banner`, `banner_link`, `links`, `description`, `owner`.
 - `runner/Dockerfile`: the image of the runner for Forgejo and Gitea, Alpine with bash, git and python3 (93 MB).
 

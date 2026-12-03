@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Corsinvest Srl -->
+
 # Set up a zerla registry
 
 This is for whoever runs a registry: a company for its own packages, a community, or Maola itself. At the end, people

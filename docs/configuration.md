@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Corsinvest Srl -->
+
 # Configuration
 
 `zerla.toml`, at the root of the registry, is the only file to write. Where the registry runs (the host, the
@@ -49,6 +52,12 @@ All optional: without it the page shows the name and the zerla basket.
 
 The links to the registry (the icon in the header, "Report this package", the Publish page) need no key: the bot
 writes them from where the registry runs, and the icon is GitHub's only on GitHub.
+
+## `[update]`
+
+| Key | Default | What it changes |
+|---|---|---|
+| `from` | `"https://github.com/maola-lang/zerla"` | where `update.yml` takes the new versions of zerla |
 
 ## An example
 

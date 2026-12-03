@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Corsinvest Srl
+#
 # A request on an issue: register <name> or version <name>. The same file runs on GitHub, Forgejo and Gitea.
 on:
   issues:
