@@ -513,18 +513,23 @@ function zip(v){
   const a=v.archive;if(!a||!a.url)return '';
   return '<p class="hint2 zip"><a href="'+esc(a.url)+'" rel="nofollow noopener">Download '+esc(v.version)+'.zip</a> · '+size(a.size)+'<br><span class="mono" title="sha256 of the zip">sha256 '+esc(a.sha256.slice(0,16))+'…</span></p>';
 }
+// The license check the bot writes: the license of the package, those of its C libraries and of every package it
+// uses, down to the last one, against the licenses this registry allows (zerla.toml).
+function licenseBox(d,flag){
+  const lc=d.license_check||{ok:FREE.test(d.license),c_libraries:0,packages:0,problems:FREE.test(d.license)?[]:[{name:d.name,license:d.license}]};
+  const n=(k,one,many)=>k?', '+(k===1?one:k+' '+many):'';
+  const what='the package'+n(lc.c_libraries,'its C library','C libraries')+n(lc.packages,'the package it uses','packages it uses, down to the last one');
+  return '<div class="box"><h2>License</h2><ul class="flags">'
+    +flag(lc.ok,lc.ok?'Redistributable':'Not redistributable',lc.ok?'Every license is one this registry allows.':'A license this registry does not allow, or none.')
+    +'</ul><p class="hint2">'+(lc.ok?'Checked: '+esc(what)+'.':lc.problems.map(p=>'<span class="mono">'+esc(p.name)+'</span>: '+esc(p.license||'no license')).join('<br>'))+'</p></div>';
+}
 function side2(d,v){
   const all_=d.versions.reduce((a,x)=>a+(x.downloads||0),0);
   const days=Math.max(1,(Date.now()-new Date(d.versions[0].date))/864e5);
   const flag=(ok,t,h)=>'<li class="'+(ok?'ok':'no')+'" title="'+esc(h)+'">'+(ok?'✓':'✕')+' <span>'+esc(t)+'</span></li>';
   return '<div class="box"><h2>Downloads</h2><dl><dt>All time</dt><dd class="mono">'+all_.toLocaleString('en-US')+'</dd><dt>This version</dt><dd class="mono">'+(v.downloads||0).toLocaleString('en-US')+'</dd>'+(days>=7?'<dt>Per day</dt><dd class="mono">'+Math.round(all_/days).toLocaleString('en-US')+'</dd>':'')+'</dl></div>'
-    +'<div class="box"><h2>Details</h2><ul class="flags">'
-    +flag(true,'Valid maola.toml','The manifest of the tag was read by the bot.')
-    +flag(true,'Tagged version','Every version is a git tag: the same commit for everyone.')
-    +flag(!/^0\./.test(v.version),'Stable version','Version 1.0 or later: a break needs a new major line.')
-    +flag(FREE.test(d.license),'Redistributable license','A license that lets the package be copied and used freely.')
-    +flag(v.check==='passed','Builds on '+Object.keys(v.targets).length+' targets','maola check '+(v.check==='passed'?'passed':'failed')+' at publish time on '+Object.keys(v.targets).join(', '))
-    +'</ul><p class="rep"><a href="https://github.com/maola-lang/zerla/issues/new?title='+encodeURIComponent('Report '+d.name)+'" rel="nofollow noopener">Report this package</a></p></div>';
+    +licenseBox(d,flag)
+    +'<p class="rep"><a href="https://github.com/maola-lang/zerla/issues/new?title='+encodeURIComponent('Report '+d.name)+'" rel="nofollow noopener">Report this package</a></p>';
 }
 async function renderPkg(p,tab,vid){
   document.title=p.name+' on Zerla';

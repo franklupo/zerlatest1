@@ -12,3 +12,8 @@ max_size_mb = 10                        # the most a zip of a version can weigh
 [archives]
 max_packages = 10000                    # after this, a new package goes to a new archive
 max_size_mb = 51200                     # when the zips of an archive would pass this, the archive closes
+
+[licenses]
+# The licenses a package, its C libraries and the packages it uses may have: the site marks a package
+# "Redistributable" when all of them are here. Leave it out for the common licenses approved by the OSI.
+# allowed = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib"]

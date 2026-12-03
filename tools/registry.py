@@ -24,6 +24,15 @@ MAX_ARCHIVE = CONFIG.get("packages", {}).get("max_size_mb", 10) * 1024 * 1024  #
 NAME = re.compile(r"^[a-z0-9.-]+\.[a-z]+(/[a-z0-9_]+)+$")
 # The names that only the owner of the registry publishes (maola/pkg/... for Maola), "" for none.
 OFFICIAL = CONFIG["registry"].get("official", "")
+# The licenses a package, its C libraries and the packages it uses may have, for the check on the site: the SPDX
+# identifiers that let the code be copied and shipped (every license approved by the OSI, the common ones here);
+# [licenses] allowed of zerla.toml replaces the list, a company writes its own policy there.
+LICENSES = set(CONFIG.get("licenses", {}).get("allowed", [
+    "0BSD", "AFL-3.0", "AGPL-3.0-only", "AGPL-3.0-or-later", "Apache-2.0", "Artistic-2.0", "BlueOak-1.0.0",
+    "BSD-1-Clause", "BSD-2-Clause", "BSD-3-Clause", "BSL-1.0", "CC0-1.0", "ECL-2.0", "EPL-1.0", "EPL-2.0", "EUPL-1.2",
+    "GPL-2.0-only", "GPL-2.0-or-later", "GPL-3.0-only", "GPL-3.0-or-later", "ISC", "LGPL-2.1-only",
+    "LGPL-2.1-or-later", "LGPL-3.0-only", "LGPL-3.0-or-later", "MIT", "MIT-0", "MPL-2.0", "MS-PL", "NCSA",
+    "PostgreSQL", "Python-2.0", "Unicode-3.0", "Unlicense", "UPL-1.0", "W3C", "Zlib"]))
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)(-[0-9a-z.]+)?$")
 ROOT = os.getcwd()
 
@@ -96,6 +105,45 @@ def write_versions(name, versions):
             for key, value in versions[version].items():
                 f.write(f"{key} = {toml_value(value)}\n")
             f.write("\n")
+
+
+def allowed(expression):
+    # An SPDX expression: OR asks one side, AND both, WITH an exception keeps the license before it; parentheses group.
+    tokens = re.findall(r"\(|\)|[^\s()]+", expression)
+    position = 0
+
+    def term():
+        nonlocal position
+        if position >= len(tokens):
+            return False
+        token = tokens[position]
+        position += 1
+        if token == "(":
+            value = either()
+            position += 1  # the ")"
+        else:
+            value = token in LICENSES
+        if position < len(tokens) and tokens[position] == "WITH":
+            position += 2
+        return value
+
+    def both():
+        nonlocal position
+        value = term()
+        while position < len(tokens) and tokens[position] == "AND":
+            position += 1
+            value = term() and value
+        return value
+
+    def either():
+        nonlocal position
+        value = both()
+        while position < len(tokens) and tokens[position] == "OR":
+            position += 1
+            value = both() or value
+        return value
+
+    return bool(tokens) and either() and position == len(tokens)
 
 
 def version_key(text):
@@ -304,6 +352,9 @@ def scan(only=None):
                                      for n, v in sorted(manifest.get("dependencies", {}).items())],
                     "description": manifest["package"].get("description", ""),
                     "license": manifest["package"].get("license", ""),
+                    # name, version and license of every C library, for the license check of the site.
+                    "c_dependencies": [f"{n} {v.get('version', '')} {v.get('license', '')}"
+                                       for n, v in sorted(manifest.get("c-dependencies", {}).items())],
                     "keywords": manifest["package"].get("keywords", []),
                 }
                 write_versions(name, versions)
@@ -433,6 +484,28 @@ def index():
             packages[name] = (package, versions)
     used_by = {name: sorted(other for other, (_, vs) in packages.items() if other != name and any(
         dep.split(" ")[0] == name for d in vs.values() for dep in d.get("dependencies", []))) for name in packages}
+    # The license check of every package, on its latest version: its license, those of its C libraries, and the
+    # check of every package it uses, down to the last one. A package that is not in the registry fails it.
+    checked = {}
+
+    def license_check(name, seen=()):
+        if name in checked:
+            return checked[name]
+        if name not in packages or name in seen:
+            return {"ok": name in seen, "problems": [] if name in seen else [{"name": name, "license": "not in the registry"}]}
+        _, vs = packages[name]
+        latest = vs[max(vs, key=version_key)]
+        problems = [] if allowed(latest.get("license", "")) else [{"name": name, "license": latest.get("license", "")}]
+        c_libs = [line.split(" ", 2) + ["", ""] for line in latest.get("c_dependencies", [])]
+        problems += [{"name": c[0] + " (C)", "license": c[2]} for c in c_libs if not allowed(c[2])]
+        deps = [dep.split(" ")[0] for dep in latest.get("dependencies", [])]
+        for dep in deps:
+            problems += [p for p in license_check(dep, seen + (name,))["problems"] if p not in problems]
+        result = {"ok": not problems, "c_libraries": len(c_libs), "packages": len(deps), "problems": problems}
+        if not seen:
+            checked[name] = result
+        return result
+
     for name, (package, versions) in packages.items():
         ordered = sorted(versions, key=version_key, reverse=True)
         latest = versions[ordered[0]]
@@ -472,7 +545,9 @@ def index():
                "keywords": latest["keywords"],
                "dependencies": [{"name": dep.split(" ")[0], "req": dep.split(" ")[1] if " " in dep else ""}
                                 for dep in latest.get("dependencies", [])],
-               "c_dependencies": [], "used_by": used_by[name], "owners": [owner_of(package["owner"])],
+               "c_dependencies": [dict(zip(("name", "version", "license"), line.split(" ", 2)))
+                                  for line in latest.get("c_dependencies", [])],
+               "license_check": license_check(name), "used_by": used_by[name], "owners": [owner_of(package["owner"])],
                "deprecated": package.get("deprecated"), "versions": entries, "downloads": total}
         path = os.path.join(site, "index", *name.split("/")) + ".json"
         os.makedirs(os.path.dirname(path), exist_ok=True)
