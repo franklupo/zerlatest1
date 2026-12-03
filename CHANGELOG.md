@@ -3,6 +3,22 @@
 
 # Changelog
 
+## v0.3.4
+
+- A failure counts a try only when the repository of the author cannot be read at a tag (the fetch, the tag, its files): 3 at the same commit and the tag is refused. A failure of the host or of the registry (the API, an upload, a full archive, a write) is never a refusal: it stays failed, and every round tries it again. A write that fails after the upload is a failure of that tag, not "nothing new".
+- A request reads every refused and failed tag of its package again, and answers only what changed: published, a refusal that is new or has another reason, failed. A refusal with the same reason at the same commit is listed once, with nothing new.
+- A refusal because a dependency is not published yet keeps that dependency (`waits_for` in `versions.toml`): once it is published, the round reads the tag again, in the same run. `app` and `lib` tagged together are both published, whatever the order.
+- A read from the network has one deadline of 60 seconds over the connection, the headers, every redirect and the bytes. `/.well-known/maola` follows no redirect.
+- `readme/<name>.json` on pages says the version of `readme/<name>.md`: an index that finds an older README reads the one of the latest version. The commit of pages names the commit of main it is written from, and a run from an older main does not write over it.
+- Two requests of the same version: the one that pushes second says published, once; a request already answered is not answered again. A push that fails five times leaves no commit behind for the next one.
+- A version that differs from a published one only in case, or in `.` and `-` (`1.0.0-rc1` after `1.0.0-RC1`), is refused.
+- `maola.toml`: description at most 300 characters, license 100, maola_version 50, homepage, documentation and issues 300; at most 10 keywords of 32, 20 authors of 200. The names of `[dev-dependencies]` and `[c-dependencies]` are checked, and their versions have no space.
+- The proof of a domain: a name under `.internal`, `.local`, `.localhost`, `.lan` or `.home.arpa`, or a domain with an address that is not public, is refused unless `[owners]` lists it. The bot connects to the address it checked.
+- A README shows images only from the site, the host of the registry and the host of the repository of the package; any other image is a link, `image: <address>`. Change the Content-Security-Policy of your nginx block (docs/setup.md): `img-src 'self' data: <the host of the registry>`, on GitHub `https://raw.githubusercontent.com https://avatars.githubusercontent.com`.
+- A request writes the site only when main changed since pages was written and no newer request waits to run: a burst of issues writes it once. A user with more than 5 open requests gets the next one closed. An issue that is not `register` or `version` gets no answer of the bot: it is for the maintainers.
+- `docs/publish.md`, the guide for authors, linked from the README and the Publish page. The Publish page says what the bot does today; the install line is `maola deps add <name> <version>`.
+- Without `security_contact`, the Security page says to open an issue titled `security`, with no details, and ask for a private channel.
+
 ## v0.3.3
 
 - The manifest: every value the bot copies from `maola.toml` has the type it expects, or the version is refused with the field (`package.keywords` is not a list of strings). `package`, `[dependencies]`, `[build]` and `[tools]` of the wrong shape are a refusal, not a failure. No `maola.toml`, or no `[package]`, says which is missing. A command of `[tools]` takes only a-z, 0-9 and -.
