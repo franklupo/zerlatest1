@@ -113,6 +113,45 @@ def registered():
 
 # The archive: the files git keeps in the folder at the commit, without _test_, in a zip that is the same bytes for
 # the same commit; the hash of the content as content_hash of packages/toolchain/deps/archives.maola computes it.
+# What a package gives to a project that uses it: the types of its three folders (pacchetti.md, "Una forma per tre
+# ruoli"). The compiler finds them by the sign; this stand-in reads the declarations of the zip, until
+# `maola registry check` reports them.
+PROVIDES = {"_tool_": ("tools", r"Tool<"), "_source_generator_": ("source_generators", r"Generator<"),
+            "_analyzer_": ("analyzers", r"Analyzer\b")}
+
+
+def about(manifest, files):
+    package = manifest.get("package", {})
+    found = {key: [] for key, _ in PROVIDES.values()}
+    for path, data in sorted(files.items()):
+        folder = path.split("/")[0]
+        if folder in PROVIDES and path.endswith(".maola"):
+            key, trait = PROVIDES[folder]
+            for name in re.findall(r"pub struct (\w+)\s*:[^{]*?" + trait, data.decode("utf-8", "replace")):
+                if name not in found[key]:
+                    found[key].append(name)
+    # A package that names itself in [dev-tools] and not in [tools] keeps _tool_/ for who develops it; the commands
+    # of [tools] that name the package itself are the ones it suggests, else the type in kebab-case.
+    me = package.get("name", "")
+    own = {k: v.get("type", "") for k, v in manifest.get("tools", {}).items() if isinstance(v, dict) and v.get("package") == me}
+    dev = any(isinstance(v, dict) and v.get("package") == me for v in manifest.get("dev-tools", {}).values())
+    if dev and not own:
+        found["tools"] = []
+    command = {t: k for k, t in own.items()}
+    found["tools"] = [f"{command.get(t) or re.sub(r'(?<!^)(?=[A-Z])', '-', t).lower()} {t}" for t in found["tools"]]
+    company = package.get("company", {})
+    return {
+        "homepage": package.get("homepage", ""), "documentation": package.get("documentation", ""),
+        "issues": package.get("issues", ""),
+        "company": [company.get("name", ""), company.get("url", "")] if company else [],
+        # The names of the authors, never their email: the page is public.
+        "authors": [a.get("name", "") if isinstance(a, dict) else str(a) for a in package.get("authors", [])],
+        "dev_dependencies": [f"{n} {v if isinstance(v, str) else v.get('version', '')}"
+                             for n, v in sorted(manifest.get("dev-dependencies", {}).items())],
+        **found,
+    }
+
+
 def pack(checkout, commit, directory, top):
     prefix = directory.strip("/") + "/" if directory else ""
     paths = git("ls-tree", "-r", "--name-only", commit, "--", directory or ".", cwd=checkout).splitlines()
@@ -310,6 +349,7 @@ def scan(only=None):
                     "keywords": manifest["package"].get("keywords", []),
                     # [build] targets of maola.toml; empty when the key is not there: every target (pacchetti.md).
                     "targets": manifest.get("build", {}).get("targets", []),
+                    **about(manifest, files),
                 }
                 write_versions(name, versions)
                 published.append(f"{name} {version}")
@@ -450,6 +490,9 @@ def index():
                 "yanked": bool(d.get("yanked")), "maola_version": d["maola_version"],
                 # The targets the package declares, [] for all; maola check on them does not run in this test.
                 "targets": d.get("targets", []),
+                "tools": [dict(zip(("command", "type"), t.split(" "))) for t in d.get("tools", [])],
+                "source_generators": d.get("source_generators", []),
+                "analyzers": d.get("analyzers", []),
                 "downloads": counts.get((name, v), 0),
                 **readme_links(package["repository"], package.get("directory", ""), d["commit"]),
             })
@@ -475,6 +518,12 @@ def index():
         doc = {"format": 1, "name": name, "description": latest["description"], "license": latest["license"],
                "repository": package["repository"], "directory": package.get("directory", ""),
                "keywords": latest["keywords"],
+               "homepage": latest.get("homepage", ""), "documentation": latest.get("documentation", ""),
+               "issues": latest.get("issues", ""),
+               "company": dict(zip(("name", "url"), latest["company"])) if latest.get("company") else None,
+               "authors": latest.get("authors", []),
+               "dev_dependencies": [{"name": dep.split(" ")[0], "req": dep.split(" ")[1] if " " in dep else ""}
+                                    for dep in latest.get("dev_dependencies", [])],
                "dependencies": [{"name": dep.split(" ")[0], "req": dep.split(" ")[1] if " " in dep else ""}
                                 for dep in latest.get("dependencies", [])],
                "c_dependencies": [dict(zip(("name", "version", "license"), line.split(" ", 2)))
@@ -489,7 +538,8 @@ def index():
         search.append({"name": name, "description": latest["description"], "keywords": latest["keywords"],
                        "version": ordered[0], "license": latest["license"], "updated": dates[0],
                        "created": dates[-1], "used_by": len(used_by[name]), "versions": len(ordered),
-                       "downloads": total})
+                       "downloads": total,
+                       "gives": [k for k in ("tools", "source_generators", "analyzers") if latest.get(k)]})
     pages = PAGES
     with open(os.path.join(site, "config.json"), "w", newline="\n") as f:
         json.dump({"format": 1, "name": CONFIG["registry"]["name"], "index": pages + "/index/", "search": pages + "/search.json"}, f, indent=1)
