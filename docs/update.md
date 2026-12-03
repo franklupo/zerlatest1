@@ -12,7 +12,12 @@ Every version of zerla is a tag, `v0.1.0`, with what changes in `CHANGELOG.md`: 
 ```shell
 git remote add zerla https://github.com/maola-lang/zerla
 git config merge.ours.driver true          # the rule of .gitattributes: README.md stays yours
+echo "README.md merge=ours" >> .gitattributes
+git add .gitattributes && git commit -m "Keep the README of the registry in a merge of zerla"
 ```
+
+Git reads `.gitattributes` from your side of the merge, so it has to be in your registry before the first merge;
+after that it comes with zerla too. `git config` is of the clone: every clone that merges zerla writes it once.
 
 A registry made with "Use this template" of GitHub does not share the history of zerla: the first merge needs
 `--allow-unrelated-histories`. A registry made from a clone does not.
