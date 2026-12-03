@@ -170,7 +170,7 @@ def official_name(name):
 # A name under the host of the registry starts with an account, written as the host writes it: the owner is host
 # and account together, as unique as their address (github.com/mario-rossi, gitlab.com/mario.rossi). After the owner,
 # a-z, 0-9 and _ as for every name.
-HOST = urllib.parse.urlparse(FORGE).netloc.lower()
+HOST = (urllib.parse.urlparse(FORGE).hostname or "").lower()  # without the port: a name is a domain, never host:port
 ACCOUNT_NAME = re.compile(r"[a-z0-9][a-z0-9.-]*(/[a-z0-9_]+)+")
 
 
