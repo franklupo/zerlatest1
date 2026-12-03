@@ -551,16 +551,16 @@ function applyConfig(){
 {
   const lane=document.querySelector('.parade .wrap'),zb=lane.querySelector('.zb'),pile=zb.querySelector('.pile');
   const SPOTS=[[62,64],[110,66],[86,52],[132,50],[54,40],[104,36],[78,24]],BERRY='<svg viewBox="14 6 172 234">'+zb.querySelector('#zbb').innerHTML+'</svg>';
-  let n=0,seen=false,busy=false;
+  let n=0,sent=0,seen=false,busy=false;  // n landed, sent on the way or landed
   const add=()=>{const [x,y]=SPOTS[n++];pile.insertAdjacentHTML('beforeend','<use href="#zbb" transform="translate('+x+' '+y+') scale(.3) rotate('+((n*37)%50-25)+' 100 130)"/>')};
   const empty=()=>{busy=true;zb.classList.add('shake');pile.querySelectorAll('use').forEach(u=>u.style.opacity=0);
-    setTimeout(()=>{pile.innerHTML='';n=0;zb.classList.remove('shake');busy=false},1100)};
+    setTimeout(()=>{pile.innerHTML='';n=sent=0;zb.classList.remove('shake');busy=false},1100)};
   if(matchMedia('(prefers-reduced-motion: reduce)').matches||!lane.animate){while(n<SPOTS.length)add()}
   else{
     new IntersectionObserver(e=>{seen=e[0].isIntersecting}).observe(document.querySelector('footer'));
     const hop=()=>{
-      if(!seen||busy||document.hidden||n>=SPOTS.length)return;
-      const b=document.createElement('div');b.className='b';b.innerHTML=BERRY;lane.appendChild(b);
+      if(!seen||busy||document.hidden||sent>=SPOTS.length)return;
+      sent++;const b=document.createElement('div');b.className='b';b.innerHTML=BERRY;lane.appendChild(b);
       const inner=b.firstChild,L=b.getBoundingClientRect().left,Z=zb.getBoundingClientRect(),dx=Z.left-L-6,speed=150;
       const hopping=inner.animate([{transform:'translateY(0) scaleY(.9)'},{transform:'translateY(-16px) scaleY(1.05)',offset:.5},{transform:'translateY(0) scaleY(.9)'}],{duration:420,iterations:Infinity,easing:'ease-in-out'});
       const walk=b.animate([{transform:'translateX(0)'},{transform:'translateX('+dx+'px)'}],{duration:dx/speed*1000,easing:'linear'});
