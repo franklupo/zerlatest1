@@ -1,12 +1,6 @@
-<p align="center">
-  <img src="site/logo.svg" alt="zerla" height="110">
-  &nbsp;&nbsp;
-  <img src="docs/maola.svg" alt="Maola" height="90">
-</p>
+# <img src="site/logo.svg" alt="" height="44" align="top"> zerla
 
-# zerla
-
-**zerla** is a package registry for [Maola](https://github.com/maola-lang/maola) with no server and no database: a git
+**zerla** is a package registry for [Maola <img src="docs/maola.svg" alt="" height="18">](https://github.com/maola-lang/maola) with no server and no database: a git
 repository holds the registry, its workflows are the bot, the releases of a few more repositories hold the zips, and a
 static site shows it all. It runs on GitHub, Forgejo and Gitea.
 
