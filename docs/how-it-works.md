@@ -1,0 +1,69 @@
+# How it works
+
+## The flow
+
+```
+your repository          tag packages/cli/v0.1.0
+      |
+      |  an issue "register <name>" / "version <name>", or the round of the tags every 30 minutes
+      v
+this repository (main)   packages/<name>/package.toml, versions.toml      <- the registry, in git
+      |
+      |  the bot packs the folder at the tag, checks it, uploads the zip
+      v
+<name>-archive-001, ...  one release per package, one zip per version      <- the archives
+      |
+      |  the bot writes the index; every night, the downloads
+      v
+branch pages             config.json, search.json, index/, downloads/, readme/, the site
+      |
+      v
+maola deps add maola/pkg/cli          the site
+```
+
+## The workflows
+
+They are in `.github/workflows/`, the folder GitHub reads; Forgejo and Gitea read it too when they have no folder of
+their own. They run on `ubuntu-latest` (on Forgejo and Gitea, register the runner with that label) and take the host
+and the repository from the workflow (`github.server_url`, `github.repository`), so the same files run everywhere.
+
+| Workflow | When | What |
+|---|---|---|
+| `request.yml` | an issue is opened | `register <name>` or `version <name>`: publishes, answers on the issue, closes it |
+| `scan.yml` | every 30 minutes, a push that changes `zerla.toml`, `archives.toml`, `site/` or `tools/`, or by hand | the round of the tags: every new tag of a registered package becomes a version; then the site again |
+| `stats.yml` | every night at 02:17 UTC, or by hand | the downloads of the day on the branch `stats`, then the index |
+
+## What a registry holds
+
+| Where | What |
+|---|---|
+| `zerla.toml` | the configuration: the only file to write |
+| `packages/<name>/package.toml` | the name, its repository and folder, its owner, the archive of its zips |
+| `packages/<name>/versions.toml` | every version: tag, commit, `hash`, the zip and its `sha256`, date, dependencies |
+| `archives.toml` | the archives that take nothing more |
+| `tools/registry.py` | the bot (until `maola registry` exists) |
+| `site/` | the page, which reads only the JSON of the index |
+
+| Branch | What | History |
+|---|---|---|
+| `main` | the registry and the bot | yes |
+| `stats` | the downloads per day, the last 90 days | yes: a commit a night |
+| `pages` | what the site and `maola` read | no: written again every time |
+
+## The archives
+
+A release per package, its name with `+` for `/` (`maola+pkg+cli`), a file per version (`0.1.0.zip`). A new package
+goes to the last open archive; a package keeps its archive until that archive closes, then goes on in the last one.
+An archive closes when its zips would pass `max_size_mb`, or when a maintainer writes it in `archives.toml`: when the
+host refuses a zip, the job fails and a maintainer reads why. `maola.lock` keeps the hash of a version, never its
+address, so the zips can move and no project breaks.
+
+## The downloads
+
+The host counts them (`download_count` of every zip); `stats.yml` writes the difference with the night before. The
+site never asks the host: it reads files already on `pages`.
+
+## The site
+
+`site/` is a single page that reads only the JSON of `pages`: `config.json`, `search.json`, `index/<name>.json`,
+`downloads/<name>.json`, `readme/<name>.md`. It never asks the host, so it is a static site anywhere.

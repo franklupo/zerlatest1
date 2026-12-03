@@ -1,0 +1,65 @@
+# Configuration
+
+`zerla.toml`, at the root of the registry, is the only file to write. Where the registry runs (the host, the
+repository) comes from the workflow, never from here. A push that changes it writes the site again at once.
+
+## `[registry]`
+
+| Key | Default | What it changes |
+|---|---|---|
+| `name` | required | the name in the header and in `config.json`; the archives are `<name>-archive-001`, `002`, ... |
+| `pages` | required | the address where the branch `pages` is served: `maola` reads `<pages>/config.json` |
+| `official` | `""` | a prefix only the owner of the registry publishes (`maola/pkg/` for Maola); `""` for none |
+
+## `[packages]`
+
+| Key | Default | What it changes |
+|---|---|---|
+| `max_size_mb` | `10` | the most the zip of a version can weigh; a bigger one is refused |
+
+## `[archives]`
+
+| Key | Default | What it changes |
+|---|---|---|
+| `max_packages` | `10000` | after this many, a new package goes to a new archive; the packages already there stay |
+| `max_size_mb` | `51200` | when the zips of an archive would pass this, the archive closes and the next one opens |
+
+An archive also closes when a maintainer writes it in `archives.toml`, the answer when the host refuses a zip:
+
+```toml
+closed = ["acme-archive-001"]
+```
+
+## `[site]`
+
+All optional: without it the page shows the name and the zerla basket.
+
+| Key | Default | What it changes |
+|---|---|---|
+| `title` | `name` | the title of the browser tab |
+| `tagline` | `""` | the line after the name in the header |
+| `heading` | `"Maola packages"` | the title of the home page; the word "Maola" in it gets the strawberry |
+| `accent` | the zerla red | the color of buttons and links, `"#0b6bcb"` |
+| `logo` | the zerla basket | a file of this repository, `"assets/acme.svg"`, copied to `pages` |
+
+The links to the registry (the icon in the header, "Report this package", the Publish page) need no key: the bot
+writes them from where the registry runs, and the icon is GitHub's only on GitHub.
+
+## An example
+
+```toml
+[registry]
+name = "acme"
+pages = "https://packages.acme.example"
+official = "acme/pkg/"
+
+[packages]
+max_size_mb = 20
+
+[site]
+title = "Acme, Maola packages"
+tagline = "what Acme builds with Maola"
+heading = "The Maola packages of Acme"
+accent = "#0b6bcb"
+logo = "assets/acme.svg"
+```

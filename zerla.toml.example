@@ -13,7 +13,6 @@ max_size_mb = 10                        # the most a zip of a version can weigh
 max_packages = 10000                    # after this, a new package goes to a new archive
 max_size_mb = 51200                     # when the zips of an archive would pass this, the archive closes
 
-
 [site]
 # The page, all optional. "Maola" in heading gets the strawberry.
 title = "My registry, Maola packages"   # the tab of the browser; default: [registry] name
