@@ -337,10 +337,11 @@ async function showChart(d){
   let s;try{const r=await fetch('downloads/'+d.name.split('/').map(encodeURIComponent).join('/')+'.json');if(!r.ok)return;s=await r.json()}catch(e){return}
   const days=s.days.slice(-90);if(!days.length)return;
   const sum={};days.forEach(([,c])=>{for(const v in c)sum[v]=(sum[v]||0)+c[v]});
+  // The last 5 versions with downloads in these days, the others together in Other, as crates.io.
   // Color follows the version, newest first: the same version keeps its color in both modes.
   // No download in these days: the line at zero of the latest version, as crates.io, and the total in the subtitle.
   const none=!Object.keys(sum).length,latestV=[...d.versions].reverse().find(v=>!v.yanked)||d.versions[d.versions.length-1];
-  const top=none?[latestV.version]:Object.keys(sum).sort((a,b)=>sum[b]-sum[a]).slice(0,5).sort((a,b)=>cmpv(b,a));
+  const top=none?[latestV.version]:Object.keys(sum).sort((a,b)=>cmpv(b,a)).slice(0,5);
   const rest=Object.keys(sum).filter(v=>!top.includes(v));
   const ser=top.map((v,i)=>({k:v,c:'var(--s'+(i+1)+')',f:c=>c[v]||0}));
   if(rest.length)ser.push({k:'Other',c:'var(--s6)',f:c=>rest.reduce((a,v)=>a+(c[v]||0),0)});
@@ -348,9 +349,9 @@ async function showChart(d){
   const released={};d.versions.forEach(v=>{if(v.date)released[v.version]=v.date.slice(0,10)});
   ser.forEach(x=>{const r=released[x.k];let k=0;if(r){const before=new Date(Date.parse(r+'T00:00:00Z')-864e5).toISOString().slice(0,10);k=days.findIndex(([dt])=>dt>=before);if(k<0)k=days.length}x.s0=k});
   const val=days.map(([,c])=>ser.map(x=>x.f(c)));
-  // A click on a version in the legend shows only that version, a second click all again; the colors stay.
-  let stacked=true,only=-1;
-  el.innerHTML='<h2>Downloads</h2><p class="sub">'+(none?'No downloads in these '+days.length+' days; '+Object.values(s.totals||{}).reduce((a,b)=>a+b,0).toLocaleString('en-US')+' in all':'Per day, the last '+days.length+' days, counted by the archive host')+'</p><div class="bar"><div class="leg" role="group" aria-label="Versions">'+ser.map((x,j)=>'<button type="button" data-k="'+j+'" aria-pressed="true" title="Only this version; again for all"><i style="background:'+x.c+'"></i>'+esc(x.k)+'</button>').join('')+'</div><div class="mode" role="group" aria-label="Display"><button type="button" data-m="1" aria-pressed="true">Stacked</button><button type="button" data-m="0" aria-pressed="false">Unstacked</button></div></div><div class="plot"><svg viewBox="0 0 720 240" role="img" aria-label="Downloads per day of '+esc(d.name)+'"></svg><div class="tip"></div></div>';
+  // A click on a version in the legend hides it, a second click shows it again; the colors stay.
+  let stacked=true;const off=new Set();
+  el.innerHTML='<h2>Downloads</h2><p class="sub">'+(none?'No downloads in these '+days.length+' days; '+Object.values(s.totals||{}).reduce((a,b)=>a+b,0).toLocaleString('en-US')+' in all':'Per day, the last '+days.length+' days, counted by the archive host')+'</p><div class="bar"><div class="leg" role="group" aria-label="Versions">'+ser.map((x,j)=>'<button type="button" data-k="'+j+'" aria-pressed="true" title="Hide or show this version"><i style="background:'+x.c+'"></i>'+esc(x.k)+'</button>').join('')+'</div><div class="mode" role="group" aria-label="Display"><button type="button" data-m="1" aria-pressed="true">Stacked</button><button type="button" data-m="0" aria-pressed="false">Unstacked</button></div></div><div class="plot"><svg viewBox="0 0 720 240" role="img" aria-label="Downloads per day of '+esc(d.name)+'"></svg><div class="tip"></div></div>';
   const svg=el.querySelector('svg'),tip=el.querySelector('.tip'),W=720,H=240,L=44,R=8,T=8,B=24,pw=W-L-R,ph=H-T-B;
   const X=i=>L+(days.length<2?pw/2:i*pw/(days.length-1));
   // A smooth line through the points that never overshoots them (monotone cubic, Fritsch-Carlson): a day is never
@@ -365,7 +366,7 @@ async function showChart(d){
   }
   function nice(m){if(m<=0)return 4;const p=Math.pow(10,Math.floor(Math.log10(m/4))),st=Math.max(1,[1,2,2.5,5,10].map(k=>k*p).find(k=>k*4>=m));return Math.ceil(st)*4}
   function draw(){
-    const on=j=>only<0||only===j,vals=val.map(r=>r.map((v,j)=>on(j)?v:0)),total=vals.map(r=>r.reduce((a,b)=>a+b,0));
+    const on=j=>!off.has(j),vals=val.map(r=>r.map((v,j)=>on(j)?v:0)),total=vals.map(r=>r.reduce((a,b)=>a+b,0));
     const max=nice(stacked?Math.max(...total):Math.max(...vals.flat())),Y=v=>T+ph-v/max*ph;
     let g='';
     for(let k=0;k<=4;k++){const v=max*k/4,y=Y(v);g+='<line class="grid" x1="'+L+'" x2="'+(W-R)+'" y1="'+y+'" y2="'+y+'"/><text class="ax" x="'+(L-6)+'" y="'+(y+4)+'" text-anchor="end">'+short(Math.round(v))+'</text>'}
@@ -390,7 +391,7 @@ async function showChart(d){
     hit.addEventListener('mouseleave',()=>{tip.style.display='none';cross.setAttribute('opacity','0');hov.innerHTML=''});
   }
   el.querySelectorAll('[data-m]').forEach(b=>b.addEventListener('click',()=>{stacked=b.dataset.m==='1';el.querySelectorAll('[data-m]').forEach(o=>o.setAttribute('aria-pressed',String(o===b)));draw()}));
-  el.querySelectorAll('[data-k]').forEach(b=>b.addEventListener('click',()=>{const k=+b.dataset.k;only=only===k?-1:k;el.querySelectorAll('[data-k]').forEach(o=>o.setAttribute('aria-pressed',String(only<0||+o.dataset.k===only)));draw()}));
+  el.querySelectorAll('[data-k]').forEach(b=>b.addEventListener('click',()=>{const k=+b.dataset.k;off.has(k)?off.delete(k):off.add(k);b.setAttribute('aria-pressed',String(!off.has(k)));draw()}));
   draw();
 }
 // The strawberry of the hero jumps when clicked; clicks close together make it jump higher, up to a limit.
