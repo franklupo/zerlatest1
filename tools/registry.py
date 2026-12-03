@@ -1290,8 +1290,10 @@ def policies(site):
     contact = config.get("contact", "")
     contact = f"[{contact}](mailto:{contact})" if "@" in contact else (contact or issues)
     security = config.get("security_contact", "")
+    # Without an address, a way that works: an issue that says nothing of the problem, to get a private channel.
     security = (f"[{security}](mailto:{security})" if "@" in security else security) or (
-        "the maintainers of the registry: it has no address for this yet, `security_contact` in `zerla.toml`")
+        f"a maintainer, privately. This registry has no address for it yet: open an issue of "
+        f"[{ORG}/{REGISTRY}]({repository}/issues) titled `security`, with no details, and ask for a private channel")
     values = {"registry": CONFIG.get("site", {}).get("title") or CONFIG["registry"]["name"],
               "owner": config.get("owner", {}).get("name") or f"the maintainers of {ORG}/{REGISTRY}",
               "repository": f"[{ORG}/{REGISTRY}]({repository})", "contact": contact, "security": security}
@@ -1449,7 +1451,7 @@ def index():
         json.dump({"format": 1, "name": CONFIG["registry"]["name"], "index": pages + "/index/", "search": pages + "/search.json",
                    # For the site: where the registry lives, and [site] of zerla.toml.
                    "registry": {"repository": f"{FORGE}/{ORG}/{REGISTRY}", "path": f"{ORG}/{REGISTRY}",
-                                "issues": f"{FORGE}/{ORG}/{REGISTRY}/issues/new"},
+                                "issues": f"{FORGE}/{ORG}/{REGISTRY}/issues/new", "official": OFFICIAL},
                    "site": site_config(site), "zerla": zerla_version()}, f, indent=1)
     with open(os.path.join(site, "search.json"), "w", newline="\n") as f:
         json.dump({"format": 1, "packages": search}, f, indent=1, allow_nan=False)
@@ -1783,7 +1785,12 @@ def request(number):
     fields = dict(line.split(":", 1) for line in os.environ.get("ISSUE_BODY", "").splitlines() if ":" in line)
     fields = {k.strip(): v.strip() for k, v in fields.items()}
     user = os.environ["ISSUE_USER"]
-    if title[:1] in (["register"], ["version"]) and len(open_requests(user)) > MAX_OPEN_REQUESTS:
+    if title[:1] not in (["register"], ["version"]):
+        # Not a request: a report, a yank, a question, a security contact. It is for the maintainers, and the bot
+        # says nothing on it.
+        print(f"issue {number} is not a request: for the maintainers")
+        return
+    if len(open_requests(user)) > MAX_OPEN_REQUESTS:
         comment(number, f"error: too many open requests: {user} has more than {MAX_OPEN_REQUESTS} open. Close the "
                         f"ones you no longer need, then open this one again", close=True)
         return

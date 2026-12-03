@@ -32,7 +32,7 @@ and the repository from the workflow (`github.server_url`, `github.repository`),
 
 | Workflow | When | What |
 |---|---|---|
-| `request.yml` | an issue is opened | `register <name>` or `version <name>`: publishes, answers on the issue what this run decided, closes it unless it refused or failed something new; then the site, when `main` changed and no newer request waits to run |
+| `request.yml` | an issue is opened | `register <name>` or `version <name>`: publishes, answers on the issue what this run decided, closes it unless it refused or failed something new; then the site, when `main` changed and no newer request waits to run. Any other issue is for the maintainers: the bot says nothing |
 | `scan.yml` | every 30 minutes, a push that changes `zerla.toml`, `archives.toml`, `site/`, `tools/` or `policies/`, or by hand | the round of the tags: every new tag of a registered package becomes a version, at most 10 a package a round, one commit a package; then the site again |
 | `stats.yml` | every night at 02:17 UTC, or by hand | the downloads of the day on the branch `stats`, then the index |
 

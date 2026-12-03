@@ -189,7 +189,7 @@ In the `config.toml` of each user (or of the machines of the company), the owner
 
 1. Run `scan.yml` by hand: it ends green and the branch `pages` appears, with `config.json`.
 2. Open `<pages>/config.json`: it answers with the name of the registry.
-3. Publish a first package (README, "Publish a package"): the issue gets `published <name> <version>`, and
+3. Publish a first package ([publish](publish.md)): the issue gets `published <name> <version>`, and
    `<name>-archive-001` appears with its release.
 4. Run `stats.yml` by hand: the branch `stats` appears.
 

@@ -16,7 +16,8 @@ The registry of Maola is one of these: `maola-lang/zerla-index`, at <https://zer
 3. Give the bot a token, as the secret `REGISTRY_TOKEN`.
 4. Serve the branch `pages`.
 
-Then people publish with an issue and a git tag, and `maola deps add` reads your registry.
+Then people publish with an issue and a git tag ([publish](docs/publish.md)), and `maola deps add` reads your
+registry.
 
 ## Guides
 
@@ -26,6 +27,7 @@ Then people publish with an issue and a git tag, and `maola deps add` reads your
 | [configuration](docs/configuration.md) | every key of `zerla.toml`, its default and what it changes |
 | [how it works](docs/how-it-works.md) | the branches, the archives, the downloads, the workflows |
 | [update](docs/update.md) | taking a new version of Zerla into your registry |
+| [publish](docs/publish.md) | the authors: names, the issues, `maola.toml`, what is packed, every refusal and its fix |
 
 ## License
 

@@ -72,7 +72,7 @@ All optional: without it the page shows the name and the Zerla basket.
 | `banner_link` | `""` | where the banner leads, optional |
 | `links` | `[]` | links in the header, before Publish, `{ text, url }` each: the intranet, the support of a company |
 | `contact` | the issues of the registry | an address for the registry, written in the policies: `"registry@acme.example"` |
-| `security_contact` | none | where a security problem is reported, privately: `"security@acme.example"`. Without it the Security page says the registry has none yet |
+| `security_contact` | none | where a security problem is reported, privately: `"security@acme.example"`. Without it the Security page says to open an issue titled `security`, with no details, and ask a maintainer for a private channel |
 
 The footer shows a column Policies with the files of `policies/`: `security.md`, `usage.md`, `privacy.md`, texts of
 Zerla to start from. Edit them for your registry, or delete one to take it off the site. In them `{{registry}}`,

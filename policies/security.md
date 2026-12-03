@@ -8,7 +8,7 @@ It is a starting text from Zerla: the registry edits it in `policies/security.md
 
 ## Report a problem
 
-Write to **{{security}}**. Do not open a public issue: a report stays private until it is fixed.
+Write to {{security}}. Do not write the details in a public issue: a report stays private until it is fixed.
 
 Write:
 
