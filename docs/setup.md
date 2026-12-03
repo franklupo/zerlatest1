@@ -41,14 +41,7 @@ max_size_mb = 10                        # the most a zip of a version can weigh
 max_packages = 10000                    # after this, a new package goes to a new archive
 max_size_mb = 51200                     # when the zips of an archive would pass this, the archive closes
 
-[licenses]                              # optional
-allowed = ["MIT", "Apache-2.0", "BSD-3-Clause", "Zlib"]
 ```
-
-`[licenses] allowed` is the policy of the license check: the site marks a package **Redistributable** when its
-license, the licenses of its C libraries (`[c-dependencies]` of its `maola.toml`) and those of every package it uses,
-down to the last one, are all SPDX identifiers of the list (`OR` asks one side, `AND` both). Without it, the common
-licenses approved by the OSI. Nobody reads licenses by hand: a package that fails shows which name and which license.
 
 Until this file is on `main`, the workflows start and stop at once: nothing runs.
 
