@@ -167,8 +167,17 @@ def official_name(name):
     return bool(OFFICIAL) and name.startswith(OFFICIAL) and bool(NAME.fullmatch("x.dev/" + name[len(OFFICIAL):]))
 
 
+# A name under the host of the registry starts with an account, written as the host writes it: the owner is host
+# and account together, as unique as their address (github.com/mario-rossi, gitlab.com/mario.rossi). After the owner,
+# a-z, 0-9 and _ as for every name.
+HOST = urllib.parse.urlparse(FORGE).netloc.lower()
+ACCOUNT_NAME = re.compile(r"[a-z0-9][a-z0-9.-]*(/[a-z0-9_]+)+")
+
+
 def valid_name(name):
     # fullmatch, not match with $: a $ also takes a name that ends with a newline.
+    if name.startswith(HOST + "/"):
+        return bool(ACCOUNT_NAME.fullmatch(name[len(HOST) + 1:]))
     return (bool(NAME.fullmatch(name)) or official_name(name)) and not name.startswith("local/")
 
 
@@ -917,14 +926,10 @@ def prove(name, repository):
     domain = name.split("/")[0]
     account = repository.split("/")[-2].lower()
     bare = re.sub(r"^[a-z]+://", "", repository).lower() + "/"
-    if domain == urllib.parse.urlparse(FORGE).netloc.lower():
-        segment = name.split("/")[1]
+    if name.startswith(HOST + "/"):
+        segment = name[len(HOST) + 1:].split("/")[0]
         if segment == account:
             return
-        # No mapping of "-" or ".": two accounts would share a name. Such an account proves a domain, or [owners].
-        if re.search(r"[-.]", account):
-            raise Refused(f"the account {account} has '-' or '.', which a name cannot hold: register under a domain "
-                          f"you prove, or ask the registry to list the account in [owners]")
         raise Refused(f"{name} is a name of the account {segment}, the repository is of {account}")
     trusted = CONFIG.get("owners", {}).get(domain)
     if trusted is not None:

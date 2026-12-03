@@ -18,7 +18,7 @@
 - A request that fails stays open and says why; a request that publishes nothing does not write the pages.
 - The avatars of the owners are kept on `pages` in `owners.json`, asked again after 7 days.
 - The site hides the column Check while no version has it.
-- Every git command has a timeout; pre-releases sort as SemVer says (`rc.2` before `rc.10`); a new archive takes the number after the highest; an account with `-` or `.` registers under a domain or `[owners]`, its name never rewritten.
+- Every git command has a timeout; pre-releases sort as SemVer says (`rc.2` before `rc.10`); a new archive takes the number after the highest; a name under the host of the registry starts with the account as the host writes it, `-` and `.` included (`github.com/mario-rossi/pino`): host and account are unique together.
 
 ## v0.3.0
 
