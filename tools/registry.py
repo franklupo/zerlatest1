@@ -726,9 +726,19 @@ def can_write(user, repository):
         permission = api("GET", f"/repos/{owner}/{repo}/collaborators/{user}/permission")
     except RuntimeError as error:
         # Forgejo and Gitea answer 403 when the bot is not an admin of the repository.
-        if ": 403 " in str(error):
-            raise Refused(f"the bot cannot read who writes to {repository}: the team of the bot needs Admin on it")
-        raise
+        # Forgejo and Gitea answer 403 when the bot is not an admin of the repository: then the owner of the
+        # repository, or a member of its organization, is the one who may.
+        if ": 403 " not in str(error):
+            raise
+        if user.lower() == owner.lower():
+            return True
+        request = urllib.request.Request(f"{FORGE}/api/v1/orgs/{owner}/members/{user}",
+                                         headers={"Authorization": "token " + TOKEN})
+        try:
+            with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+                return response.status == 204
+        except urllib.error.HTTPError:
+            return False
     return permission is not None and permission.get("permission") in ("write", "admin", "owner")
 
 
