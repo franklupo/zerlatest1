@@ -141,6 +141,9 @@ The bot writes the index and the site to the branch `pages` on the first run. Se
       location ~ "^/forge/[^/]+/[^/]+/raw/commit/[0-9a-f]{40}/([^/]+/)*[^/]+\.md$" {
           rewrite ^/forge/(.*)$ /$1 break;
           proxy_pass https://forge.example.org;
+          # The browser of a reader sends nothing of its own to the host: no cookie, no login.
+          proxy_set_header Cookie "";
+          proxy_set_header Authorization "";
           proxy_hide_header Content-Type;
           proxy_hide_header X-Content-Type-Options;
           proxy_hide_header Content-Security-Policy;
@@ -159,6 +162,9 @@ The bot writes the index and the site to the branch `pages` on the first run. Se
           add_header Content-Type $page_type always;
           add_header X-Content-Type-Options nosniff always;
           add_header Access-Control-Allow-Origin * always;
+          # The page runs only the scripts and fonts of the site, and no other site frames it.
+          add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'" always;
+          add_header Referrer-Policy no-referrer always;
       }
   }
   ```

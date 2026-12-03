@@ -1413,8 +1413,16 @@ def can_write(user, repository):
                   f"only when the bot has Admin on the repository: give the bot Admin, or open the request as the owner")
 
 
+def fenced(text):
+    # An answer quotes what the author wrote: names, paths, maola.toml, its errors. In a fenced block Markdown reads
+    # none of it as a link or an @mention, and a fence longer than any run of backticks inside cannot be closed early.
+    longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
+    fence = "`" * max(3, longest + 1)
+    return f"{fence}text\n{text}\n{fence}"
+
+
 def comment(number, text, close):
-    api("POST", f"/repos/{ORG}/{REGISTRY}/issues/{number}/comments", {"body": text})
+    api("POST", f"/repos/{ORG}/{REGISTRY}/issues/{number}/comments", {"body": fenced(text)})
     if close:
         api("PATCH", f"/repos/{ORG}/{REGISTRY}/issues/{number}", {"state": "closed"})
 
