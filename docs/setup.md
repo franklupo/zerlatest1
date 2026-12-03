@@ -90,10 +90,16 @@ has no `.forgejo/workflows/` or `.gitea/workflows/`. They run on `ubuntu-latest`
 
 - **GitHub**: Actions is on by default. Nothing to do.
 - **Forgejo and Gitea**: enable Actions on the instance and on the repository, and register a runner with the label
-  `ubuntu-latest` on an image with `git` and `python3`:
+  `ubuntu-latest` on an image with `bash`, `git` and `python3`. The workflows have only `run` steps, no action in
+  JavaScript, so they need no Node: `runner/Dockerfile` is Alpine with those three and the certificates, 93 MB
+  against the 1.6 GB of `node:22-bookworm`. Build it on the machine of the runner, and give it as the label:
+
+  ```shell
+  docker build -t zerla-runner:0.1.0 runner
+  ```
 
   ```
-  ubuntu-latest:docker://node:22-bookworm
+  ubuntu-latest:docker://zerla-runner:0.1.0
   ```
 
 - **Codeberg**: Actions has to be enabled on the repository; check whether the hosted runners are available to you, or
