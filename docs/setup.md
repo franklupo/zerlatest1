@@ -117,7 +117,9 @@ The bot writes the index and the site to the branch `pages` on the first run. Se
   `CNAME` record to `<organization>.github.io`.
 - **Codeberg**: Codeberg Pages serves the branch `pages`: `https://<organization>.codeberg.page/<repository>/`.
 - **Forgejo and Gitea**: they have no Pages. Put a static server in front of the raw files of the branch: it must set
-  the type from the extension (the raw files come as `text/plain` with `nosniff`) and allow other origins:
+  the type from the extension (the raw files come as `text/plain` with `nosniff`) and allow other origins. It also
+  sends a Content-Security-Policy: the page runs only the scripts of the site (`app.js` and `vendor/`), and a
+  README shows images only from `https`. The proxy of the READMEs passes no cookie and no login of the reader:
 
   ```nginx
   map $uri $page_type {

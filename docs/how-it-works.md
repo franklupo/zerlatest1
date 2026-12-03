@@ -32,8 +32,8 @@ and the repository from the workflow (`github.server_url`, `github.repository`),
 
 | Workflow | When | What |
 |---|---|---|
-| `request.yml` | an issue is opened | `register <name>` or `version <name>`: publishes, answers on the issue, closes it |
-| `scan.yml` | every 30 minutes, a push that changes `zerla.toml`, `archives.toml`, `site/`, `tools/` or `policies/`, or by hand | the round of the tags: every new tag of a registered package becomes a version; then the site again |
+| `request.yml` | an issue is opened | `register <name>` or `version <name>`: publishes, answers on the issue what this run decided, closes it unless it refused or failed something new |
+| `scan.yml` | every 30 minutes, a push that changes `zerla.toml`, `archives.toml`, `site/`, `tools/` or `policies/`, or by hand | the round of the tags: every new tag of a registered package becomes a version, at most 10 a package a round, one commit a package; then the site again |
 | `stats.yml` | every night at 02:17 UTC, or by hand | the downloads of the day on the branch `stats`, then the index |
 
 ## What a registry holds
@@ -41,8 +41,8 @@ and the repository from the workflow (`github.server_url`, `github.repository`),
 | Where | What |
 |---|---|
 | `zerla.toml` | the configuration: the only file to write |
-| `packages/<name>/package.toml` | the name, its repository, the id the host gives it, its folder, its owner, the archive of its zips |
-| `packages/<name>/versions.toml` | every version: tag, commit, `hash`, the zip and its `sha256`, date, dependencies; the tags refused or failed, with their commit: skipped until the tag moves or a `version` request asks again |
+| `packages/<name>/package.toml` | the name, its repository (renamed, the bot writes the new address: it follows the id), the id the host gives it, its folder, its owner, the archive of its zips |
+| `packages/<name>/versions.toml` | every version: tag, commit, `hash`, the zip and its `sha256`, date, dependencies, whether its README shows; the tags refused, with their commit and reason: skipped until the tag moves; the tags failed, with their tries: read again, a refusal after 3 |
 | `archives.toml` | the archives that take nothing more |
 | `tools/registry.py` | the bot (until `maola registry` exists) |
 | `site/` | the page, which reads only the JSON of the index |
@@ -71,3 +71,21 @@ site never asks the host: it reads files already on `pages`.
 
 `site/` is a single page that reads only the JSON of `pages`: `config.json`, `search.json`, `index/<name>.json`,
 `downloads/<name>.json`, `readme/<name>.md`, `policies/<name>.md`. It never asks the host, so it is a static site anywhere.
+Its script is `site/app.js`, a file and not a script inside the page, so a Content-Security-Policy of `script-src 'self'`
+holds (docs/setup.md).
+
+## A request
+
+A `version <name>` request, or the scan after a `register`, reads what the round reads: the new tags, the tags that
+moved, the failed ones. It answers only what this run decided: published, refused, failed. With nothing new it says
+so, lists the refusals that stand, and closes. It stays open only when this run refused or failed something; a
+version published later, by a request or the round, closes it. A refused tag is read again only when it moves to
+another commit: fix it, then move the tag or make a new one. A tag moved after its version was published is
+ignored, since a version never changes; the answer of a request says so.
+
+| A tag | Is |
+|---|---|
+| `v` and a strict SemVer 2.0 version (`v1.2.0`, `v1.0.0-RC1`) | read |
+| `v` and a digit, not SemVer (`v01.0.0`, `v1.0.0+build.1`, `v0.4.0-.a`) | refused, with the reason |
+| any other (`vendor`, `latest`) | not a version: ignored |
+| on a blob or a tree | refused: the tag points to a blob, not a commit |

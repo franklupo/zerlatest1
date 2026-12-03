@@ -3,6 +3,25 @@
 
 # Changelog
 
+## v0.3.3
+
+- The manifest: every value the bot copies from `maola.toml` has the type it expects, or the version is refused with the field (`package.keywords` is not a list of strings). `package`, `[dependencies]`, `[build]` and `[tools]` of the wrong shape are a refusal, not a failure. No `maola.toml`, or no `[package]`, says which is missing. A command of `[tools]` takes only a-z, 0-9 and -.
+- `versions.toml` and `package.toml` are written whole or not at all: a value TOML cannot hold (a float, a date) stops before the file is touched. A `versions.toml` that cannot be read stops its package, not the round nor the site.
+- Strict SemVer 2.0: `v01.0.0` and `v0.4.0-.a` are refused, with the reason; `v1.0.0-RC1` is taken; build metadata (`+build.1`) is refused, since a version is its tag. A version published before this rule sorts below every valid one: it is never the latest.
+- A request reads the new tags, the tags that moved and the failed ones, and answers only what this run decided. With nothing new it says so, lists the refusals that stand, and closes. A refused tag is read again only when it moves. A tag that fails 3 times becomes a refusal, also on a request. A request never gets two answers, and a run that starts on a closed issue ends quietly.
+- A tag on a blob or a tree is a refusal. A tag moved after its version was published stays ignored; a request says so.
+- The README on the page is the one of the latest version by SemVer precedence, cleared when that version has none; one over 512 KB is not shown, the page links the repository.
+- A size refusal reads in bytes: 10 MB and 8 KB never reads as 10 MB.
+- A read from the network stops at a byte cap and after 60 seconds in all, not per packet. `/.well-known/maola` over 64 KB is a refusal.
+- A round reads at most 10 new tags of a package, and writes one commit per package, not one per tag. A pack reads its files with one git process, and refuses more than 20,000 files.
+- A path in a zip: no Windows device name (`con`, `aux.txt`), none of `< > : " | ? *`, no name that ends with a dot or a space, at most 200 characters; two names that are one file on Windows or macOS (case, Unicode form) are refused.
+- `directory:` of `register` takes only names of A-Z, a-z, 0-9, `.`, `_` and `-`, and must be a folder of the repository. The README of an older version is read without the token.
+- `register` checks the repository the host gives, not the address typed: an address that leads to another after a rename is refused, with the address to use. Each round finds the repository by its id: renamed under the same owner, `package.toml` takes the new address; moved to another owner, its tags wait for a maintainer.
+- Two `register` of overlapping names opened together: the second answers that the name is taken.
+- The answers of the bot are a fenced text block: a name or an error of the author never becomes a link or an @mention.
+- The script of the page is `site/app.js`. Change the nginx block of your registry (docs/setup.md): a Content-Security-Policy and `Referrer-Policy: no-referrer` on the site, `proxy_set_header Cookie ""` and `Authorization ""` on the proxy of the READMEs. On GitHub Pages the headers cannot be set. Under this policy a README shows images from `https` only.
+- The ids of a README never take the place of the ids of the page.
+
 ## v0.3.2
 
 - The footer: the registry and its description, columns of links (Packages, Registry, Policies, Project), the owner and "Powered by" on the last line; three slats in place of the fade, and strawberries that hop along them into the Zerla (still with reduced motion).
@@ -33,7 +52,7 @@
 - `register` proves the domain of a name: `[owners]` of `zerla.toml`, `/.well-known/maola` or the TXT record `_maola.<domain>`. Add `[owners]` for the domains you already host.
 - A package or a tag that fails no longer stops the round: the others go on, the job fails at the end with the errors.
 - A commit for every version, put on top of `main` when it moved; a zip uploaded by a run that stopped is taken again.
-- Every call to the network waits at most 60 seconds.
+- Every call to the network has a timeout of 60 seconds (per packet: in all from v0.3.3).
 - The site: a link from a package goes out only as http(s), the scripts from a CDN carry their hash, a link that leaves the site opens in a new page, a new footer.
 - GitHub is not supported yet: the bot speaks the API of Forgejo and Gitea.
 
