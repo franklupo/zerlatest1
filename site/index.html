@@ -173,6 +173,12 @@ a.vtag:hover{text-decoration:none;filter:brightness(1.15)}
 .gives h3{font:600 14px/1.3 Sora,sans-serif;margin:14px 0 6px}
 .gives h3:first-of-type{margin-top:0}
 .install code{flex:1 1 auto;min-width:0;background:none;padding:0;font-size:13px;overflow-wrap:anywhere}
+.banner{background:var(--red);color:#fff;font-size:14px}
+.banner .wrap{display:flex;align-items:center;gap:12px;padding-top:8px;padding-bottom:8px}
+.banner span{flex:1 1 auto;text-align:center}
+.banner a{color:#fff;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.banner button{flex:none;background:none;border:0;color:#fff;font-size:20px;line-height:1;cursor:pointer;padding:0 4px;opacity:.85}
+.banner button:hover{opacity:1}
 .copy{flex:none;margin-left:auto;display:grid;place-items:center;width:36px;height:36px;padding:0;background:transparent;color:var(--mute);border:1px solid var(--line);border-radius:8px;cursor:pointer;opacity:0;transition:opacity .15s,color .15s,border-color .15s}
 .install:hover .copy,.install:focus-within .copy,.copy.done{opacity:1}
 .copy:hover{color:var(--redd);border-color:var(--redd)}
@@ -233,6 +239,7 @@ footer{border-top:1px solid var(--line);padding:40px 0 48px;color:var(--mute);fo
 </style>
 </head>
 <body>
+<div class="banner" id="banner" hidden></div>
 <header>
  <div class="wrap bar">
   <a class="brand" href="#home" aria-label="zerla, home"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 240" aria-hidden="true"><ellipse cx="100" cy="84" rx="80" ry="14" fill="#8A5A22" stroke="#F0C77A" stroke-width="8"/><g transform="translate(50 6) scale(.42)"><path d="M100 62 C150 56 186 86 178 132 C170 182 125 216 100 234 C75 216 30 182 22 132 C14 86 50 56 100 62 Z" fill="#D7263D"/><path d="M43 75 C43 59 50 53 64 53 L82 53 C94 53 100 45 100 20 C100 45 106 53 118 53 L136 53 C150 53 157 59 157 75" fill="none" stroke="#2E7D4F" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/><g fill="#FFE1D2"><ellipse cx="70" cy="100" rx="5" ry="7"/><ellipse cx="108" cy="94" rx="5" ry="7"/><ellipse cx="144" cy="108" rx="5" ry="7"/><ellipse cx="92" cy="134" rx="5" ry="7"/><ellipse cx="130" cy="146" rx="5" ry="7"/></g></g><g transform="translate(96 18) scale(.36) rotate(14 100 130)"><path d="M100 62 C150 56 186 86 178 132 C170 182 125 216 100 234 C75 216 30 182 22 132 C14 86 50 56 100 62 Z" fill="#E8475A"/><path d="M43 75 C43 59 50 53 64 53 L82 53 C94 53 100 45 100 20 C100 45 106 53 118 53 L136 53 C150 53 157 59 157 75" fill="none" stroke="#2E7D4F" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/><g fill="#FFE1D2"><ellipse cx="70" cy="100" rx="5" ry="7"/><ellipse cx="108" cy="94" rx="5" ry="7"/><ellipse cx="144" cy="108" rx="5" ry="7"/><ellipse cx="92" cy="134" rx="5" ry="7"/></g></g><path d="M22 84 L178 84 L150 216 Q100 236 50 216 Z" fill="#D9A55B"/><clipPath id="zbody"><path d="M22 84 L178 84 L150 216 Q100 236 50 216 Z"/></clipPath><g clip-path="url(#zbody)" fill="none"><g stroke="#C38E45" stroke-width="4"><path d="M48 84 L66 230"/><path d="M74 84 L83 230"/><path d="M100 84 L100 232"/><path d="M126 84 L117 230"/><path d="M152 84 L134 230"/></g><g stroke="#B07A35" stroke-width="6" stroke-linecap="round"><path d="M10 112 Q100 128 190 112"/><path d="M10 142 Q100 158 190 142"/><path d="M10 172 Q100 188 190 172"/><path d="M10 202 Q100 218 190 202"/></g></g><path d="M20 84 A80 14 0 0 0 180 84" fill="none" stroke="#B07A35" stroke-width="12" stroke-linecap="round"/><path d="M20 84 A80 14 0 0 0 180 84" fill="none" stroke="#F0C77A" stroke-width="7" stroke-linecap="round"/><g fill="none" stroke="#2E7D4F" stroke-width="10" stroke-linecap="round"><path d="M40 92 C30 130 34 170 54 200"/><path d="M160 92 C170 130 166 170 146 200"/></g></svg><span><b class="zr">zerla</b><small>, the basket for all your ideas</small></span></a>
@@ -470,6 +477,12 @@ function applyConfig(){
   brand.querySelector('small').textContent=S.tagline?', '+S.tagline:'';
   brand.setAttribute('aria-label',(CFG.name||'zerla')+', home');
   if(S.logo)brand.querySelector('svg').outerHTML='<img src="'+esc(S.logo)+'" alt="" width="52" height="52">';
+  // The banner of [site]: plain text and an optional link; closed with ×, remembered until the text changes.
+  const bn=document.getElementById('banner'),key='zerla-banner';
+  if(S.banner&&localStorage.getItem(key)!==S.banner){
+    bn.innerHTML='<div class="wrap"><span>'+(S.banner_link?'<a href="'+esc(S.banner_link)+'" rel="noopener">'+esc(S.banner)+'</a>':esc(S.banner))+'</span><button type="button" aria-label="Close" title="Close">×</button></div>';
+    bn.hidden=false;bn.querySelector('button').addEventListener('click',()=>{localStorage.setItem(key,S.banner);bn.hidden=true});
+  }
   const gh=document.querySelector('nav a.gh');
   if(R.repository){gh.href=R.repository;gh.title=gh.ariaLabel='The registry: '+(R.path||R.repository);
     if(!/^https:\/\/github\.com\//.test(R.repository))gh.innerHTML=IC.repo.replace(/width="20" height="20"/,'width="24" height="24"')}
