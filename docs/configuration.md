@@ -22,12 +22,13 @@ repository) comes from the workflow, never from here. A push that changes it wri
 
 ## `[owners]`
 
-Who may register a name under a domain. A name starts with a domain (`acme.example/db`); the person who opens
-`register` proves it in one of three ways, the first that applies:
+Who may register a name under a domain. A name under the host of the registry is of an account
+(`forge.acme.example/mario/db` of the account `mario`); a name under any other domain (`acme.example/db`) is proven
+in one of three ways, the first that applies:
 
 1. the domain is a key here: the repository must belong to one of the accounts or organizations listed;
-2. `https://<domain>/.well-known/maola` lists the address of the repository, one per line;
-3. the TXT record `_maola.<domain>` holds the address of the repository.
+2. `https://<domain>/.well-known/maola` lists a prefix of the repository, one per line (`forge.acme.example/acme/`);
+3. the TXT record `_maola.<domain>` holds a prefix of the repository.
 
 A company registry writes its own domains here, and nobody else takes them:
 

@@ -684,20 +684,26 @@ def update():
 
 
 def prove(name, repository):
-    # Who may take a name under a domain (proposal, "Chi possiede un nome"): the owners that zerla.toml trusts for
-    # the domain, or the domain itself, listing the repository in https://<domain>/.well-known/maola or in the TXT
-    # record _maola.<domain>, one address per line or per string.
+    # Who may take a name (proposal, .4): a name under the host of the registry is an account of it
+    # (<host>/<account>/...); a name under a domain is of the accounts zerla.toml trusts for it, or of the
+    # repositories the domain lists in https://<domain>/.well-known/maola or in the TXT record _maola.<domain>: one
+    # prefix per line or per string, "github.com/Corsinvest/". Owners compare without case, as the hosts do.
     domain = name.split("/")[0]
-    account = repository.split("/")[-2]
+    account = repository.split("/")[-2].lower()
+    bare = re.sub(r"^[a-z]+://", "", repository).lower() + "/"
+    if domain == urllib.parse.urlparse(FORGE).netloc.lower():
+        if name.split("/")[1] == account:
+            return
+        raise Refused(f"{name} is a name of the account {name.split('/')[1]}, the repository is of {account}")
     trusted = CONFIG.get("owners", {}).get(domain)
     if trusted is not None:
-        if account in trusted:
+        if account in (t.lower() for t in trusted):
             return
         raise Refused(f"{domain} belongs to {', '.join(trusted)} in this registry, not to {account}")
-    listed = set()
+    listed = []
     try:
         with urllib.request.urlopen(f"https://{domain}/.well-known/maola", timeout=TIMEOUT) as response:
-            listed |= {line.strip().rstrip("/") for line in response.read().decode(errors="replace").splitlines()}
+            listed += response.read().decode(errors="replace").splitlines()
     except Exception:
         pass
     try:
@@ -705,11 +711,12 @@ def prove(name, repository):
                                          headers={"Accept": "application/dns-json"})
         with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
             for answer in json.loads(response.read()).get("Answer", []):
-                listed |= {part.rstrip("/") for part in re.findall(r'"([^"]*)"', answer.get("data", ""))}
+                listed += re.findall(r'"([^"]*)"', answer.get("data", ""))
     except Exception:
         pass
-    if repository not in listed:
-        raise Refused(f"{domain} does not list {repository}: write it in https://{domain}/.well-known/maola "
+    prefixes = [re.sub(r"^[a-z]+://", "", p.strip().lower()) for p in listed if p.strip()]
+    if not any(bare.startswith(p if p.endswith("/") else p + "/") for p in prefixes):
+        raise Refused(f"{domain} does not list {repository}: write its prefix in https://{domain}/.well-known/maola "
                       f"or in the TXT record _maola.{domain}")
 
 
