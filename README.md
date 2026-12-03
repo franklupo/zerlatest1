@@ -17,7 +17,7 @@ this repository (main)   packages/<name>/package.toml, versions.toml      <- the
       |
       |  the bot packs the folder at the tag, checks it, uploads the zip
       v
-<prefix>001, 002, ...    one release per package, one zip per version      <- the archives
+<name>-archive-001, ...  one release per package, one zip per version      <- the archives
       |
       |  the bot writes the index; every night, the downloads
       v
@@ -35,12 +35,14 @@ maola deps add maola/pkg/cli          the site
 
    ```toml
    [registry]
-   name = "my-registry"
+   name = "my-registry"                    # the archives are my-registry-archive-001, 002, ...
    pages = "https://registry.example.org"
    official = ""
 
+   [packages]
+   max_size_mb = 10                        # the most a zip of a version can weigh
+
    [archives]
-   prefix = "my-registry-archive-"
    max_packages = 10000
    max_size_mb = 51200
    ```

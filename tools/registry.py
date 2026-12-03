@@ -16,11 +16,11 @@ ORG, REGISTRY = os.environ["REGISTRY_REPOSITORY"].split("/")
 with open(os.path.join(os.getcwd(), "zerla.toml"), "rb") as config_file:
     CONFIG = tomllib.load(config_file)
 PAGES = CONFIG["registry"]["pages"].rstrip("/")
-# The archives: <prefix>001, 002, ...; their limits in zerla.toml, the closed ones in archives.toml. A package keeps
-# the archive of its first version, until its release has RELEASE_FILES versions or the archive closes.
-ARCHIVE_PREFIX = CONFIG["archives"]["prefix"]
+# The archives: <name>-archive-001, 002, ...; their limits in zerla.toml, the closed ones in archives.toml. A package
+# keeps the archive of its first version, until its release has RELEASE_FILES versions or the archive closes.
+ARCHIVE_PREFIX = CONFIG["registry"]["name"] + "-archive-"
 RELEASE_FILES = 1000
-MAX_ARCHIVE = 10 * 1024 * 1024
+MAX_ARCHIVE = CONFIG.get("packages", {}).get("max_size_mb", 10) * 1024 * 1024  # the most a zip of a version weighs
 NAME = re.compile(r"^[a-z0-9.-]+\.[a-z]+(/[a-z0-9_]+)+$")
 # The names that only the owner of the registry publishes (maola/pkg/... for Maola), "" for none.
 OFFICIAL = CONFIG["registry"].get("official", "")
@@ -149,7 +149,7 @@ def check(name, version, manifest, data):
         if isinstance(value, dict) and ("url" in value or ("path" in value and "version" not in value)):
             raise Refused(f"{dep} comes from a path without a version: a published package depends only on the registry")
     if len(data) > MAX_ARCHIVE:
-        raise Refused(f"the archive of {name} is {len(data) / 1048576:.1f} MB, the most is 10 MB")
+        raise Refused(f"the archive of {name} is {len(data) / 1048576:.1f} MB, the most is {MAX_ARCHIVE / 1048576:g} MB")
     # maola check on the 9 targets would run here: the test has no maola in the job.
 
 
