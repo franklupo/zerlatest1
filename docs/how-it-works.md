@@ -42,7 +42,7 @@ and the repository from the workflow (`github.server_url`, `github.repository`),
 |---|---|
 | `zerla.toml` | the configuration: the only file to write |
 | `packages/<name>/package.toml` | the name, its repository (renamed, the bot writes the new address: it follows the id), the id the host gives it, its folder, its owner, the archive of its zips |
-| `packages/<name>/versions.toml` | every version: tag, commit, `hash`, the zip and its `sha256`, date, dependencies, whether its README shows; the tags refused, with their commit and reason: skipped until the tag moves; the tags failed, with their tries: read again, a refusal after 3 |
+| `packages/<name>/versions.toml` | every version: tag, commit, `hash`, the zip and its `sha256`, date, dependencies, whether its README shows; the tags refused, with their commit, reason and the dependency they wait for; the tags failed, with their reason and tries |
 | `archives.toml` | the archives that take nothing more |
 | `tools/registry.py` | the bot (until `maola registry` exists) |
 | `site/` | the page, which reads only the JSON of the index |
@@ -71,17 +71,29 @@ site never asks the host: it reads files already on `pages`.
 
 `site/` is a single page that reads only the JSON of `pages`: `config.json`, `search.json`, `index/<name>.json`,
 `downloads/<name>.json`, `readme/<name>.md`, `policies/<name>.md`. It never asks the host, so it is a static site anywhere.
+`readme/<name>.json` says which version `readme/<name>.md` is of: an index that finds the README of an older version
+reads the one of the latest. The commit of `pages` names the commit of `main` it is written from, and a run that
+started from an older `main` does not write over it.
 Its script is `site/app.js`, a file and not a script inside the page, so a Content-Security-Policy of `script-src 'self'`
 holds (docs/setup.md).
 
 ## A request
 
-A `version <name>` request, or the scan after a `register`, reads what the round reads: the new tags, the tags that
-moved, the failed ones. It answers only what this run decided: published, refused, failed. With nothing new it says
-so, lists the refusals that stand, and closes. It stays open only when this run refused or failed something; a
-version published later, by a request or the round, closes it. A refused tag is read again only when it moves to
-another commit: fix it, then move the tag or make a new one. A tag moved after its version was published is
-ignored, since a version never changes; the answer of a request says so.
+A `version <name>` request, or the scan after a `register`, reads the new tags, the tags that moved, and every
+refused and failed tag of its package again. It answers only what changed: published, refused for the first time or
+for another reason, failed. With nothing new it says so, lists the refusals that stand, and closes. It stays open
+only when this run refused or failed something; a version published later, by a request or the round, closes it,
+and the bot says `published` once on each request.
+
+The round reads a refused tag again only when it moves to another commit, or, refused because a dependency was not
+published yet, once that dependency is: `app 1.0.0` and `lib 1.0.0` tagged together, `app` read first, are both
+published in the same run. A failed tag is read again by every round. A tag whose repository cannot be read (the
+fetch, the tag, its files) 3 times at the same commit becomes a refusal; a failure of the host or of the registry
+(the API, an upload, a full archive) never does, and waits for the next round.
+
+A tag moved after its version was published is ignored, since a version never changes; the answer of a request says
+so. Two versions that differ only in case, or in `.` and `-` (`1.0.0-RC1` and `1.0.0-rc1`), are one version on the
+page: the second is refused.
 
 | A tag | Is |
 |---|---|
