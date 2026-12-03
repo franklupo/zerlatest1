@@ -117,6 +117,10 @@ a.vtag:hover{text-decoration:none;filter:brightness(1.15)}
 .tag.latest{background:color-mix(in srgb,var(--green) 16%,transparent);color:var(--green);border-color:transparent}
 .tag.shown{background:var(--red);color:#fff;border-color:transparent}
 .pkghead p{font-size:18px;margin:16px 0 0;max-width:70ch}
+.pkghead p.repo{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font:14px/1.4 "JetBrains Mono",monospace;margin:10px 0 0;color:var(--mute)}
+.pkghead p.repo svg{flex:none}
+.pkghead p.repo a{color:var(--ink);text-decoration:none;overflow-wrap:anywhere}
+.pkghead p.repo a:hover{color:var(--red);text-decoration:underline}
 .kw{margin-top:18px;display:flex;gap:10px 8px;flex-wrap:wrap}
 .tabs{display:flex;gap:0;margin-top:32px;margin-bottom:-1px;position:relative;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
 .tabs::-webkit-scrollbar{display:none}
@@ -477,7 +481,6 @@ function ago(d){const [y,m,g]=d.split('-').map(Number);const n=Math.round((Date.
   return n<=0?'today':n===1?'yesterday':n<45?n+' days ago':n<540?Math.round(n/30)+' months ago':Math.round(n/365)+' years ago'}
 function meta(d,v){
   const r=(ic,html,title)=>'<li'+(title?' title="'+esc(title)+'"':'')+'>'+ic+'<span>'+html+'</span></li>';
-  const host=d.repository.replace(/^https:\/\//,'');
   return '<div class="box"><h2>Metadata</h2><ul class="meta">'
     +r(IC.date,esc(ago(v.date)),fmtDate(v.date))
     +r(IC.maola,'Maola ≥ '+esc(v.maola_version),'The oldest Maola that builds this version')
@@ -486,8 +489,6 @@ function meta(d,v){
     +r(IC.tag,'<span class="mono">'+esc(v.tag)+'</span>','Git tag')
     +r(IC.commit,'<span class="mono">'+esc(v.commit.slice(0,12))+'</span>','Commit '+v.commit)
     +r(IC.hash,'<span class="mono">'+esc(v.hash.slice(0,19))+'…</span>',v.hash)
-    +'</ul></div><div class="box"><h2>Repository</h2><ul class="meta">'
-    +r(/^github\.com\//.test(host)?IC.git:IC.repo,'<a href="'+esc(d.repository)+'" rel="nofollow noopener">'+esc(host)+'</a>'+(d.directory?'<br><span class="mono dir">'+esc(d.directory)+'</span>':''),d.repository)
     +'</ul></div>';
 }
 function owners(d){
@@ -520,6 +521,13 @@ function side2(d,v){
   return '<div class="box"><h2>Downloads</h2><dl><dt>All time</dt><dd class="mono">'+all_.toLocaleString('en-US')+'</dd><dt>This version</dt><dd class="mono">'+(v.downloads||0).toLocaleString('en-US')+'</dd>'+(days>=7?'<dt>Per day</dt><dd class="mono">'+Math.round(all_/days).toLocaleString('en-US')+'</dd>':'')+'</dl></div>'
     +'<p class="rep"><a href="https://github.com/maola-lang/zerla/issues/new?title='+encodeURIComponent('Report '+d.name)+'" rel="nofollow noopener">Report this package</a></p>';
 }
+// The repository under the description, in full width: owner/name and the folder of the package, the host in the
+// title; the folder links to the code at the commit of the version.
+function repoLine(d,v){
+  let host='',path=d.repository;try{const u=new URL(d.repository);host=u.host;path=u.pathname.replace(/^\/|\.git$|\/$/g,'')}catch(e){}
+  const dir=d.directory?' <span class="sep">/</span> '+(v.readme_page?'<a href="'+esc(v.readme_page)+'" rel="nofollow noopener">'+esc(d.directory)+'</a>':esc(d.directory)):'';
+  return '<p class="repo">'+(host==='github.com'?IC.git:IC.repo)+'<a href="'+esc(d.repository)+'" title="'+esc(d.repository)+'" rel="nofollow noopener">'+esc(path)+'</a>'+dir+'</p>';
+}
 async function renderPkg(p,tab,vid){
   document.title=p.name+' on Zerla';
   head.innerHTML='<div class="pkghead"><div class="crumbs"><a href="#home">Packages</a> / '+esc(p.name.split('/')[0])+'</div><h1>'+nameHtml(p.name)+'<span class="ver">'+esc(p.version)+'</span></h1><p>'+esc(p.description)+'</p></div>';
@@ -530,7 +538,7 @@ async function renderPkg(p,tab,vid){
   const sel=head.querySelector('.ver');sel.outerHTML='<select class="ver" id="vsel" aria-label="Version">'+vs.map(v=>'<option value="'+vidOf(v.version)+'"'+(v===cur?' selected':'')+'>'+esc(v.version)+'</option>').join('')+'</select>'+(cur===latest?'<span class="vtag">latest</span>':'<a class="vtag '+(cur.yanked?'no':'old')+'" href="#'+idOf(p.name)+'">'+(cur.yanked?'yanked · ':'')+'latest is '+esc(latest.version)+' →</a>');
   head.querySelector('#vsel').addEventListener('change',e=>{const v=vs.find(x=>vidOf(x.version)===e.target.value);location.hash=idOf(p.name)+(v===latest?'':'--'+e.target.value)});
   const tabs=[['readme','Readme',null],['versions','Versions',vs.length],['deps','Dependencies',d.dependencies.length+d.c_dependencies.length],['used','Used by',d.used_by.length]];
-  head.querySelector('.pkghead').insertAdjacentHTML('beforeend','<div class="kw">'+d.keywords.map(k=>'<button type="button" class="chip" data-k="'+esc(k)+'">'+esc(k)+'</button>').join('')+'</div><div class="tabs" role="tablist">'+tabs.map(([k,t,n])=>'<button type="button" role="tab" id="tab-'+k+'" aria-selected="'+(k===tab)+'" data-t="'+k+'">'+esc(t)+(n===null?'':'<span class="cnt">'+n+'</span>')+'</button>').join('')+'</div>');
+  head.querySelector('.pkghead').insertAdjacentHTML('beforeend',repoLine(d,cur)+'<div class="kw">'+d.keywords.map(k=>'<button type="button" class="chip" data-k="'+esc(k)+'">'+esc(k)+'</button>').join('')+'</div><div class="tabs" role="tablist">'+tabs.map(([k,t,n])=>'<button type="button" role="tab" id="tab-'+k+'" aria-selected="'+(k===tab)+'" data-t="'+k+'">'+esc(t)+(n===null?'':'<span class="cnt">'+n+'</span>')+'</button>').join('')+'</div>');
   head.querySelector('.tabs').insertAdjacentHTML('beforebegin',banner(d,cur));
   head.querySelectorAll('[data-t]').forEach(b=>b.addEventListener('click',()=>renderPkg(p,b.dataset.t,vid)));
   head.querySelectorAll('[data-k]').forEach(b=>b.addEventListener('click',()=>{query=b.dataset.k;location.hash='home'}));
