@@ -722,7 +722,13 @@ def prove(name, repository):
 
 def can_write(user, repository):
     owner, repo = repository.rstrip("/").split("/")[-2:]
-    permission = api("GET", f"/repos/{owner}/{repo}/collaborators/{user}/permission")
+    try:
+        permission = api("GET", f"/repos/{owner}/{repo}/collaborators/{user}/permission")
+    except RuntimeError as error:
+        # Forgejo and Gitea answer 403 when the bot is not an admin of the repository.
+        if ": 403 " in str(error):
+            raise Refused(f"the bot cannot read who writes to {repository}: the team of the bot needs Admin on it")
+        raise
     return permission is not None and permission.get("permission") in ("write", "admin", "owner")
 
 
@@ -776,6 +782,10 @@ def issue():
     except Refused as reason:
         comment(number, f"error: {reason}", close=False)
         sys.exit(1)
+    except Exception as error:
+        # Not a refusal: the request stays open, and the maintainers read the log of the job.
+        comment(number, f"error: the bot failed, the maintainers see it: {failure(error)}", close=False)
+        raise
 
 
 def finish():
