@@ -291,6 +291,8 @@ const safe=s=>/^https?:\/\//i.test(String(s??''))?String(s):'#';
 // An address on this site (the base of index in config.json) is read from where the page is open: a mirror, a tunnel
 // or another domain serve the same files.
 const here=u=>{const i=(CFG&&CFG.index)||'',b=i.endsWith('index/')?i.slice(0,-6):'';return b&&u&&u.startsWith(b)?u.slice(b.length):u};
+// The keywords and the description come from the maola.toml of an author: a value of another type never stops the page.
+const kwOf=p=>Array.isArray(p.keywords)?p.keywords.map(String):[],descOf=p=>String(p.description??'');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const idOf=n=>'p-'+n.toLowerCase().replace(/[^a-z0-9]+/g,'-');
 const vidOf=v=>v.toLowerCase().replace(/[^a-z0-9]+/g,'-');
@@ -470,14 +472,14 @@ function score(p,q){
   const n=p.name.toLowerCase(),last=n.slice(n.lastIndexOf('/')+1);let s=0;
   for(const w of q.split(/\s+/).filter(Boolean)){let t=0;
     if(last===w)t=100;else if(last.startsWith(w))t=60;else if(n.includes(w))t=40;
-    else if(p.keywords.some(k=>k===w))t=30;else if(p.keywords.some(k=>k.includes(w)))t=15;else if(p.description.toLowerCase().includes(w))t=10;
+    else if(kwOf(p).some(k=>k===w))t=30;else if(kwOf(p).some(k=>k.includes(w)))t=15;else if(descOf(p).toLowerCase().includes(w))t=10;
     if(!t)return 0;s+=t}
   return s+p.used_by/10;
 }
 function renderHome(){
   document.title=TITLE;
   const downloads=all.reduce((a,p)=>a+(p.downloads||0),0);
-  const kws={};all.forEach(p=>p.keywords.forEach(k=>kws[k]=(kws[k]||0)+1));
+  const kws={};all.forEach(p=>kwOf(p).forEach(k=>kws[k]=(kws[k]||0)+1));
   const topK=Object.entries(kws).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,14);
   head.innerHTML='<div class="hero"><div class="lead"><h1>'+hero()+'</h1>'+((CFG.site||{}).description?'<p class="desc">'+esc(CFG.site.description)+'</p>':'')+'<div class="search">'+ico+'<input id="q" type="search" autocomplete="off" placeholder="name, keyword or description: sqlite, json, http&hellip;" aria-label="Search a package"></div></div><div class="side-r"><div class="stats"><div class="stat"><div><b>'+downloads.toLocaleString('en-US')+'</b><span>Downloads</span></div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18.5H6.5a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 17.6 8.6 4.5 4.5 0 0 1 17.5 18.5H17"/><path d="M12 11v8M8.8 15.8 12 19l3.2-3.2"/></svg></div><div class="stat"><div><b>'+all.length.toLocaleString('en-US')+'</b><span>Packages in stock</span></div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.8 20.5 7.4v9.2L12 21.2 3.5 16.6V7.4z"/><path d="M3.5 7.4 12 12l8.5-4.6M12 12v9.2M7.8 5.1l8.4 4.6"/></svg></div></div></div></div>';
   const q=document.getElementById('q');q.value=query;
@@ -686,7 +688,7 @@ async function renderPkg(p,tab,vid){
   const sel=head.querySelector('.ver');sel.outerHTML='<select class="ver" id="vsel" aria-label="Version">'+vs.map(v=>'<option value="'+vidOf(v.version)+'"'+(v===cur?' selected':'')+'>'+esc(v.version)+'</option>').join('')+'</select>'+(cur===latest?'<span class="vtag">latest</span>':'<a class="vtag '+(cur.yanked?'no':'old')+'" href="#'+idOf(p.name)+'">'+(cur.yanked?'yanked &middot; ':'')+'latest is '+esc(latest.version)+' &rarr;</a>');
   head.querySelector('#vsel').addEventListener('change',e=>{const v=vs.find(x=>vidOf(x.version)===e.target.value);location.hash=idOf(p.name)+(v===latest?'':'--'+e.target.value)});
   const tabs=[['readme','Readme',null],['versions','Versions',vs.length],['deps','Dependencies',d.dependencies.length+d.c_dependencies.length],['used','Used by',d.used_by.length]];
-  head.querySelector('.pkghead').insertAdjacentHTML('beforeend',repoLine(d,cur)+'<div class="kw">'+d.keywords.map(k=>'<button type="button" class="chip" data-k="'+esc(k)+'">'+esc(k)+'</button>').join('')+'</div><div class="tabs" role="tablist">'+tabs.map(([k,t,n])=>'<button type="button" role="tab" id="tab-'+k+'" aria-selected="'+(k===tab)+'" data-t="'+k+'">'+esc(t)+(n===null?'':'<span class="cnt">'+n+'</span>')+'</button>').join('')+'</div>');
+  head.querySelector('.pkghead').insertAdjacentHTML('beforeend',repoLine(d,cur)+'<div class="kw">'+kwOf(d).map(k=>'<button type="button" class="chip" data-k="'+esc(k)+'">'+esc(k)+'</button>').join('')+'</div><div class="tabs" role="tablist">'+tabs.map(([k,t,n])=>'<button type="button" role="tab" id="tab-'+k+'" aria-selected="'+(k===tab)+'" data-t="'+k+'">'+esc(t)+(n===null?'':'<span class="cnt">'+n+'</span>')+'</button>').join('')+'</div>');
   head.querySelector('.tabs').insertAdjacentHTML('beforebegin',banner(d,cur));
   head.querySelectorAll('[data-t]').forEach(b=>b.addEventListener('click',()=>renderPkg(p,b.dataset.t,vid)));
   head.querySelectorAll('[data-k]').forEach(b=>b.addEventListener('click',()=>{query=b.dataset.k;location.hash='home'}));
@@ -712,7 +714,7 @@ function route(){
   renderHome();
 }
 fetch('config.json').then(r=>r.ok?r.json():{}).catch(()=>({})).then(c=>{CFG=c;applyConfig();return fetch('search.json')}).then(r=>r.json()).then(s=>{
-  all=s.packages;all.forEach(p=>byId[idOf(p.name)]=p);
+  all=Array.isArray(s.packages)?s.packages:[];all.forEach(p=>byId[idOf(p.name)]=p);
   route();
   window.addEventListener('hashchange',route);
 }).catch(e=>{view.innerHTML='<p class="empty">search.json cannot be read ('+esc(e.message)+').</p>'});

@@ -120,35 +120,56 @@ def read_toml(path):
 
 
 def toml_value(value):
-    if isinstance(value, list):
-        return "[" + ", ".join(toml_value(v) for v in value) + "]"
+    # Only the types the bot writes: anything else stops here, before a byte is written, never as a versions.toml
+    # that TOML cannot read (a float would be NaN or 1e400, a table JSON, a date a crash half way).
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, int):
+        if not -2 ** 63 <= value < 2 ** 63:
+            raise ValueError(f"{value} is past the integers of TOML")
         return str(value)
-    # A JSON string is a TOML string, but for two cases: a character past U+FFFF (JSON writes it as two surrogates,
-    # which TOML refuses) and DEL (TOML wants it escaped).
-    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
+    if isinstance(value, str):
+        # A JSON string is a TOML string, but for DEL, which TOML wants escaped.
+        return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
+    if isinstance(value, list):
+        return "[" + ", ".join(toml_value(v) for v in value) + "]"
+    if isinstance(value, dict) and all(isinstance(k, str) for k in value):
+        return "{ " + ", ".join(f"{toml_value(k)} = {toml_value(v)}" for k, v in value.items()) + " }" if value else "{}"
+    raise TypeError(f"a {type(value).__name__} is not written to TOML")
+
+
+def write_file(path, text):
+    # The text is whole before the file is touched, and goes to a file next to it that takes its place: a run that
+    # stops never leaves half a file for the next commit.
+    folder = os.path.dirname(path)
+    os.makedirs(folder, exist_ok=True)
+    handle, temp = tempfile.mkstemp(dir=folder, prefix=".zerla-")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        os.replace(temp, path)
+    except BaseException:
+        if os.path.exists(temp):
+            os.unlink(temp)
+        raise
 
 
 def write_package(name, package):
-    os.makedirs(package_dir(name), exist_ok=True)
-    with open(os.path.join(package_dir(name), "package.toml"), "w", encoding="utf-8", newline="\n") as f:
-        for key, value in package.items():
-            f.write(f"{key} = {toml_value(value)}\n")
+    write_file(os.path.join(package_dir(name), "package.toml"),
+               "".join(f"{key} = {toml_value(value)}\n" for key, value in package.items()))
 
 
 def write_versions(name, versions, refused=None, failed=None):
     # [versions] the published ones; [refused] and [failed] the tags that did not pass, with the commit they were
     # read at: the round skips them until the tag moves.
-    with open(os.path.join(package_dir(name), "versions.toml"), "w", encoding="utf-8", newline="\n") as f:
-        for table, entries, key in (("versions", versions, version_key), ("refused", refused or {}, None),
-                                    ("failed", failed or {}, None)):
-            for entry in sorted(entries, key=key):
-                f.write(f"[{table}.{toml_value(entry)}]\n")
-                for field, value in entries[entry].items():
-                    f.write(f"{field} = {toml_value(value)}\n")
-                f.write("\n")
+    lines = []
+    for table, entries, key in (("versions", versions, version_key), ("refused", refused or {}, None),
+                                ("failed", failed or {}, None)):
+        for entry in sorted(entries, key=key):
+            lines.append(f"[{table}.{toml_value(entry)}]\n")
+            lines += [f"{field} = {toml_value(value)}\n" for field, value in entries[entry].items()]
+            lines.append("\n")
+    write_file(os.path.join(package_dir(name), "versions.toml"), "".join(lines))
 
 
 def version_key(text):
@@ -313,12 +334,83 @@ def check_dependency(version, dep, req):
         raise Refused(f"{version} is stable and depends on the pre-release {dep} {req}")
 
 
+def expect(where, value, kind, what):
+    # bool is an int in Python: a table of strings never takes true for a string, nor 1 for true.
+    if not isinstance(value, kind) or (kind is not bool and isinstance(value, bool)):
+        raise Refused(f"`{where}` in maola.toml is not {what}")
+
+
+def strings(where, value):
+    expect(where, value, list, "a list of strings")
+    for item in value:
+        expect(where, item, str, "a list of strings")
+
+
+def table_of_tables(manifest, section, keys):
+    # A section of named tables ([tools], [c-dependencies]): each one a table, the keys the bot copies strings.
+    found = manifest.get(section, {})
+    expect(section, found, dict, "a table")
+    for entry, value in found.items():
+        expect(f"{section}.{entry}", value, dict, "a table")
+        for key in keys:
+            if key in value:
+                expect(f"{section}.{entry}.{key}", value[key], str, "a string")
+    return found
+
+
+PACKAGE_STRINGS = ("name", "version", "maola_version", "description", "license", "homepage", "documentation", "issues")
+# A command of [tools]: it goes to the page and to the maola.toml of who copies it, so only the letters of a command.
+COMMAND = re.compile(r"[a-z0-9-]+")
+
+
+def check_manifest(manifest):
+    # Every value the bot copies to versions.toml and the page has the shape it expects, or the version is refused
+    # with the field: nothing is written from a value of another type.
+    if "package" not in manifest:
+        raise Refused("maola.toml has no [package] section")
+    package = manifest["package"]
+    expect("package", package, dict, "a table")
+    for key in PACKAGE_STRINGS:
+        if key in package:
+            expect(f"package.{key}", package[key], str, "a string")
+    if "publish" in package:
+        expect("package.publish", package["publish"], bool, "true or false")
+    strings("package.keywords", package.get("keywords", []))
+    expect("package.authors", package.get("authors", []), list, "a list")
+    for author in package.get("authors", []):
+        expect("package.authors", author, (str, dict), "a list of names or tables")
+        if isinstance(author, dict) and "name" in author:
+            expect("package.authors.name", author["name"], str, "a string")
+    if "company" in package:
+        expect("package.company", package["company"], dict, "a table")
+        for key in ("name", "url"):
+            if key in package["company"]:
+                expect(f"package.company.{key}", package["company"][key], str, "a string")
+    for section in ("dependencies", "dev-dependencies"):
+        expect(section, manifest.get(section, {}), dict, "a table")
+        for dep, value in manifest.get(section, {}).items():
+            expect(f"{section}.{dep}", value, (str, dict), "a version or a table")
+            for key in ("version", "path", "url") if isinstance(value, dict) else ():
+                if key in value:
+                    expect(f"{section}.{dep}.{key}", value[key], str, "a string")
+    table_of_tables(manifest, "c-dependencies", ("version", "license"))
+    expect("build", manifest.get("build", {}), dict, "a table")
+    strings("build.targets", manifest.get("build", {}).get("targets", []))
+    table_of_tables(manifest, "dev-tools", ("package",))
+    for command in table_of_tables(manifest, "tools", ("package", "type")):
+        if not COMMAND.fullmatch(command):
+            raise Refused(f"the command `{command}` of [tools] has other characters than a-z, 0-9 and -")
+
+
 def check(name, version, manifest, data):
-    package = manifest.get("package", {})
-    if package.get("name") != name:
-        raise Refused(f"maola.toml names `{package.get('name')}`, the registry has `{name}`")
+    check_manifest(manifest)
+    package = manifest["package"]
+    if "name" not in package:
+        raise Refused("maola.toml has no `name` in [package]")
+    if package["name"] != name:
+        raise Refused(f"maola.toml names `{package['name']}`, the registry has `{name}`")
     if package.get("version") != version:
-        raise Refused(f"the tag says {version}, maola.toml says {package.get('version')}")
+        raise Refused(f"the tag says {version}, maola.toml says {package.get('version', 'nothing')}")
     if package.get("publish") is False:
         raise Refused(f"{name} says publish = false")
     if "patch" in manifest:
@@ -508,7 +600,7 @@ def record(name, message):
 
 def read_manifest(files):
     if "maola.toml" not in files:
-        return {}
+        raise Refused("the folder of the package has no maola.toml")
     try:
         return tomllib.loads(files["maola.toml"].decode("utf-8"))
     except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
@@ -546,7 +638,12 @@ def scan(only=None):
             if not tag.startswith(tag_prefix):
                 continue
             version = tag[len(tag_prefix):]
-            versions, refusals, failures = versions_state(name)
+            try:
+                versions, refusals, failures = versions_state(name)
+            except Exception as error:
+                # A versions.toml that cannot be read stops this package, never the round.
+                ERRORS.append(f"{name}: versions.toml cannot be read: {failure(error)}")
+                break
             if not SEMVER.match(version) or version in versions or (not only and waits(tag, seen, refusals, failures)):
                 continue
             try:
@@ -772,6 +869,71 @@ def policies(site):
             f.write(text)
 
 
+def index_package(site, name, package, versions, counts, used_by, owner):
+    # The file index/<name>.json of a package, and its line of search.json.
+    ordered = sorted(versions, key=version_key, reverse=True)
+    latest = versions[ordered[0]]
+    entries = []
+    for v in reversed(ordered):  # oldest first, as the page reads them
+        d = versions[v]
+        entries.append({
+            "version": v, "date": d.get("date", ""), "tag": d["tag"], "commit": d["commit"], "hash": d["hash"],
+            "archive": {"url": d["archive"], "sha256": d["archive_sha256"], "size": d["size"]},
+            "yanked": bool(d.get("yanked")), "maola_version": d["maola_version"],
+            # The targets the package declares, [] for all; maola check on them does not run in this test.
+            "targets": d.get("targets", []),
+            "tools": [dict(zip(("command", "type"), t.split(" "))) for t in d.get("tools", [])],
+            "source_generators": d.get("source_generators", []),
+            "analyzers": d.get("analyzers", []),
+            "downloads": counts.get((name, v), 0),
+            **readme_links(package["repository"], package.get("directory", ""), d["commit"]),
+        })
+    # The latest version reads its README from pages, the same host: the text only, the links stay relative to
+    # readme_raw and readme_page, the repository at the commit.
+    latest_readme = os.path.join(site, "readme", *name.split("/")) + ".md"
+    if not os.path.exists(latest_readme):
+        # Not on pages yet (a version published before this rule): the text from the repository, once.
+        raw = readme_links(package["repository"], package.get("directory", ""), entries[-1]["commit"])
+        url = raw["readme_page"].replace("/src/commit/", "/raw/commit/") + "README.md"
+        try:
+            with OPENER.open(forge_request(url), timeout=TIMEOUT) as response:
+                text = response.read()
+            os.makedirs(os.path.dirname(latest_readme), exist_ok=True)
+            with open(latest_readme, "wb") as f:
+                f.write(text)
+        except urllib.error.URLError:
+            pass  # a README that cannot be read now: the page links the repository, the next index tries again
+    if os.path.exists(latest_readme):
+        pages_url = PAGES
+        entries[-1]["readme_url"] = f"{pages_url}/readme/{name}.md"
+    total = sum(e["downloads"] for e in entries)
+    doc = {"format": 1, "name": name, "description": latest["description"], "license": latest["license"],
+           "repository": package["repository"], "directory": package.get("directory", ""),
+           "keywords": latest["keywords"],
+           "homepage": latest.get("homepage", ""), "documentation": latest.get("documentation", ""),
+           "issues": latest.get("issues", ""),
+           "company": dict(zip(("name", "url"), latest["company"])) if latest.get("company") else None,
+           "authors": latest.get("authors", []),
+           "dev_dependencies": [{"name": dep.split(" ")[0], "req": dep.split(" ")[1] if " " in dep else ""}
+                                for dep in latest.get("dev_dependencies", [])],
+           "dependencies": [{"name": dep.split(" ")[0], "req": dep.split(" ")[1] if " " in dep else ""}
+                            for dep in latest.get("dependencies", [])],
+           "c_dependencies": [dict(zip(("name", "version", "license"), line.split(" ", 2)))
+                              for line in latest.get("c_dependencies", [])],
+           "used_by": used_by, "owners": [owner(package["owner"])],
+           "deprecated": package.get("deprecated"), "versions": entries, "downloads": total}
+    path = os.path.join(site, "index", *name.split("/")) + ".json"
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", newline="\n") as f:
+        json.dump(doc, f, indent=1, allow_nan=False)
+    dates = [versions[v].get("date", "") for v in ordered]
+    return {"name": name, "description": latest["description"], "keywords": latest["keywords"],
+            "version": ordered[0], "license": latest["license"], "updated": dates[0],
+            "created": dates[-1], "used_by": len(used_by), "versions": len(ordered),
+            "downloads": total,
+            "gives": [k for k in ("tools", "source_generators", "analyzers") if latest.get(k)]}
+
+
 def index():
     counts = downloads()
     site = tempfile.mkdtemp()
@@ -797,74 +959,22 @@ def index():
     search = []
     packages = {}
     for name in registered():
-        package = read_toml(os.path.join(package_dir(name), "package.toml"))
-        versions = read_toml(os.path.join(package_dir(name), "versions.toml")).get("versions", {})
+        try:
+            package = read_toml(os.path.join(package_dir(name), "package.toml"))
+            versions = read_toml(os.path.join(package_dir(name), "versions.toml")).get("versions", {})
+        except Exception as error:
+            ERRORS.append(f"{name}: not in the index, its files cannot be read: {failure(error)}")
+            continue
         if versions:
             packages[name] = (package, versions)
     used_by = {name: sorted(other for other, (_, vs) in packages.items() if other != name and any(
         dep.split(" ")[0] == name for d in vs.values() for dep in d.get("dependencies", []))) for name in packages}
     for name, (package, versions) in packages.items():
-        ordered = sorted(versions, key=version_key, reverse=True)
-        latest = versions[ordered[0]]
-        entries = []
-        for v in reversed(ordered):  # oldest first, as the page reads them
-            d = versions[v]
-            entries.append({
-                "version": v, "date": d.get("date", ""), "tag": d["tag"], "commit": d["commit"], "hash": d["hash"],
-                "archive": {"url": d["archive"], "sha256": d["archive_sha256"], "size": d["size"]},
-                "yanked": bool(d.get("yanked")), "maola_version": d["maola_version"],
-                # The targets the package declares, [] for all; maola check on them does not run in this test.
-                "targets": d.get("targets", []),
-                "tools": [dict(zip(("command", "type"), t.split(" "))) for t in d.get("tools", [])],
-                "source_generators": d.get("source_generators", []),
-                "analyzers": d.get("analyzers", []),
-                "downloads": counts.get((name, v), 0),
-                **readme_links(package["repository"], package.get("directory", ""), d["commit"]),
-            })
-        # The latest version reads its README from pages, the same host: the text only, the links stay relative to
-        # readme_raw and readme_page, the repository at the commit.
-        latest_readme = os.path.join(site, "readme", *name.split("/")) + ".md"
-        if not os.path.exists(latest_readme):
-            # Not on pages yet (a version published before this rule): the text from the repository, once.
-            raw = readme_links(package["repository"], package.get("directory", ""), entries[-1]["commit"])
-            url = raw["readme_page"].replace("/src/commit/", "/raw/commit/") + "README.md"
-            try:
-                with OPENER.open(forge_request(url), timeout=TIMEOUT) as response:
-                    text = response.read()
-                os.makedirs(os.path.dirname(latest_readme), exist_ok=True)
-                with open(latest_readme, "wb") as f:
-                    f.write(text)
-            except urllib.error.URLError:
-                pass  # a README that cannot be read now: the page links the repository, the next index tries again
-        if os.path.exists(latest_readme):
-            pages_url = PAGES
-            entries[-1]["readme_url"] = f"{pages_url}/readme/{name}.md"
-        total = sum(e["downloads"] for e in entries)
-        doc = {"format": 1, "name": name, "description": latest["description"], "license": latest["license"],
-               "repository": package["repository"], "directory": package.get("directory", ""),
-               "keywords": latest["keywords"],
-               "homepage": latest.get("homepage", ""), "documentation": latest.get("documentation", ""),
-               "issues": latest.get("issues", ""),
-               "company": dict(zip(("name", "url"), latest["company"])) if latest.get("company") else None,
-               "authors": latest.get("authors", []),
-               "dev_dependencies": [{"name": dep.split(" ")[0], "req": dep.split(" ")[1] if " " in dep else ""}
-                                    for dep in latest.get("dev_dependencies", [])],
-               "dependencies": [{"name": dep.split(" ")[0], "req": dep.split(" ")[1] if " " in dep else ""}
-                                for dep in latest.get("dependencies", [])],
-               "c_dependencies": [dict(zip(("name", "version", "license"), line.split(" ", 2)))
-                                  for line in latest.get("c_dependencies", [])],
-               "used_by": used_by[name], "owners": [owner(package["owner"])],
-               "deprecated": package.get("deprecated"), "versions": entries, "downloads": total}
-        path = os.path.join(site, "index", *name.split("/")) + ".json"
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", newline="\n") as f:
-            json.dump(doc, f, indent=1)
-        dates = [versions[v].get("date", "") for v in ordered]
-        search.append({"name": name, "description": latest["description"], "keywords": latest["keywords"],
-                       "version": ordered[0], "license": latest["license"], "updated": dates[0],
-                       "created": dates[-1], "used_by": len(used_by[name]), "versions": len(ordered),
-                       "downloads": total,
-                       "gives": [k for k in ("tools", "source_generators", "analyzers") if latest.get(k)]})
+        # A package that cannot be written stops only itself: the others and the site go on.
+        try:
+            search.append(index_package(site, name, package, versions, counts, used_by[name], owner))
+        except Exception as error:
+            ERRORS.append(f"{name}: not in the index: {failure(error)}")
     pages = PAGES
     with open(os.path.join(site, "config.json"), "w", newline="\n") as f:
         json.dump({"format": 1, "name": CONFIG["registry"]["name"], "index": pages + "/index/", "search": pages + "/search.json",
@@ -873,7 +983,7 @@ def index():
                                 "issues": f"{FORGE}/{ORG}/{REGISTRY}/issues/new"},
                    "site": site_config(site), "zerla": zerla_version()}, f, indent=1)
     with open(os.path.join(site, "search.json"), "w", newline="\n") as f:
-        json.dump({"format": 1, "packages": search}, f, indent=1)
+        json.dump({"format": 1, "packages": search}, f, indent=1, allow_nan=False)
     with open(os.path.join(site, "owners.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(owner_cache, f, indent=1, sort_keys=True)
     # The page of Zerla, from site/ of the registry: it reads only the JSON written here.
