@@ -877,9 +877,7 @@ def index():
     with open(os.path.join(site, "owners.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(owner_cache, f, indent=1, sort_keys=True)
     # The page of Zerla, from site/ of the registry: it reads only the JSON written here.
-    for file in os.listdir(os.path.join(ROOT, "site")):
-        with open(os.path.join(ROOT, "site", file), "rb") as src, open(os.path.join(site, file), "wb") as dst:
-            dst.write(src.read())
+    shutil.copytree(os.path.join(ROOT, "site"), site, dirs_exist_ok=True)
     policies(site)
     git("init", "-q", "-b", "pages", cwd=site)
     git("add", ".", cwd=site)

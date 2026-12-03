@@ -20,8 +20,7 @@ The registry has no accounts, no server and no database of its own: everything i
 
 - No cookies, no analytics.
 - The browser keeps two settings, on your machine only: the theme, and a closed banner.
-- The page loads its fonts from Google Fonts and two scripts from jsDelivr: those services see the address of who
-  opens the page, under their own policies.
+- The page loads its fonts and scripts from this site only: no other service sees who opens it.
 - The README of a package is read from the host of its repository.
 
 ## The host

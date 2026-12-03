@@ -126,6 +126,10 @@ The bot writes the index and the site to the branch `pages` on the first run. Se
       ~\.json$       "application/json";
       ~\.md$         "text/markdown; charset=utf-8";
       ~\.svg$        "image/svg+xml";
+      ~\.js$         "text/javascript";
+      ~\.css$        "text/css";
+      ~\.woff2$      "font/woff2";
+      ~\.txt$        "text/plain; charset=utf-8";
   }
   server {
       listen 80;

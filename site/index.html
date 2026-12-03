@@ -7,8 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Zerla</title>
 <link rel="icon" href="logo.svg" type="image/svg+xml">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="vendor/fonts.css">
 <style>
 /* VOICE work: a package registry people search every day, calm and exact
    IDEA the crate of a strawberry grower: each package a labelled crate, red stamp of Maola on top
@@ -323,12 +322,10 @@ function hl(code){
     i=re.lastIndex}
   return out+esc(code.slice(i));
 }
-const SRI={'https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js':'sha384-948ahk4ZmxYVYOc+rxN1H2gM1EJ2Duhp7uHtZ4WSLkV4Vtx5MUqnV+l7u9B+jFv+',
- 'https://cdn.jsdelivr.net/npm/dompurify@3.5.0/dist/purify.min.js':'sha384-DOUwTXbuiiQxlONuue5N42674XXDfjIJ/LTPtJMZ2ZV1Ir4NRQ3OnM/yM505YQAc',
- 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/highlight.min.js':'sha384-RH2xi4eIQ/gjtbs9fUXM68sLSi99C7ZWBRX1vDrVv6GQXRibxXLbwO2NGZB74MbU'};
-const HLJS_URL='https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/highlight.min.js';
+// The scripts are files of the site (vendor/): the page loads nothing from another origin.
+const HLJS_URL='vendor/highlight.min.js';
 const hljsReady=new Promise(res=>{
-  const t=document.createElement('script');t.src=HLJS_URL;t.integrity=SRI[HLJS_URL];t.crossOrigin='anonymous';t.async=true;
+  const t=document.createElement('script');t.src=HLJS_URL;t.async=true;
   t.onload=()=>{const h=window.hljs;h.registerLanguage('maola',()=>({name:'Maola',keywords:{keyword:[...KW].filter(w=>!['true','false','none'].includes(w)),literal:['true','false','none']},
     contains:[h.C_LINE_COMMENT_MODE,h.QUOTE_STRING_MODE,h.C_NUMBER_MODE,
       {className:'type',begin:/\b[A-Z]\w*/},
@@ -337,8 +334,8 @@ const hljsReady=new Promise(res=>{
   t.onerror=()=>res(null);document.head.appendChild(t);
 });
 let HL=null;
-const loadJs=u=>new Promise(res=>{const t=document.createElement('script');t.src=u;t.integrity=SRI[u];t.crossOrigin='anonymous';t.async=true;t.onload=()=>res(true);t.onerror=()=>res(false);document.head.appendChild(t)});
-const mdReady=Promise.all([loadJs('https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js'),loadJs('https://cdn.jsdelivr.net/npm/dompurify@3.5.0/dist/purify.min.js')]).then(([a,b])=>a&&b&&window.marked&&window.DOMPurify?{marked:window.marked,purify:window.DOMPurify}:null);
+const loadJs=u=>new Promise(res=>{const t=document.createElement('script');t.src=u;t.async=true;t.onload=()=>res(true);t.onerror=()=>res(false);document.head.appendChild(t)});
+const mdReady=Promise.all([loadJs('vendor/marked.min.js'),loadJs('vendor/purify.min.js')]).then(([a,b])=>a&&b&&window.marked&&window.DOMPurify?{marked:window.marked,purify:window.DOMPurify}:null);
 function renderReadme(text,v,lib){
   if(!lib)return md(text);
   const html=lib.purify.sanitize(lib.marked.parse(text,{gfm:true}),{USE_PROFILES:{html:true},FORBID_TAGS:['style','form','button','textarea','select'],FORBID_ATTR:['style']});
