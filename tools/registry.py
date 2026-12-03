@@ -25,7 +25,15 @@ MAX_ARCHIVE = CONFIG.get("packages", {}).get("max_size_mb", 10) * 1024 * 1024  #
 NAME = re.compile(r"^[a-z0-9.-]+\.[a-z]+(/[a-z0-9_]+)+$")
 # The names that only the owner of the registry publishes (maola/pkg/... for Maola), "" for none.
 OFFICIAL = CONFIG["registry"].get("official", "")
-SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)(-[0-9a-z.]+)?$")
+# SemVer 2.0, strict and ASCII: numbers without leading zeros, a pre-release of identifiers of 0-9, A-Z, a-z and -,
+# never empty, a numeric one without leading zeros. Always with fullmatch: a $ also takes a text that ends with a
+# newline. Build metadata is refused, with its reason (semver_problem).
+NUMBER = r"(0|[1-9][0-9]*)"
+IDENTIFIER = r"(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+SEMVER = re.compile(rf"{NUMBER}\.{NUMBER}\.{NUMBER}(?:-({IDENTIFIER}(?:\.{IDENTIFIER})*))?")
+BUILD = re.compile(r"[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*")
+# The most a README weighs to be shown on the page: a bigger one is linked in the repository.
+README_MAX = 512 * 1024
 ROOT = os.getcwd()
 # Every call to the network waits at most this long: a host that does not answer fails the step, it never hangs it.
 TIMEOUT = 60
@@ -56,10 +64,26 @@ class Refused(Exception):
 ERRORS = []
 
 
+def cut(text, most):
+    # A text for an answer: one line, at most `most` characters, cut between two words.
+    text = " ".join(str(text).split())
+    if len(text) <= most:
+        return text
+    return text[:most - 4].rsplit(" ", 1)[0] + " ..."
+
+
 def failure(error):
-    # The text of an error, without the token of an address.
-    text = error.stderr.decode(errors="replace").strip() if isinstance(error, subprocess.CalledProcessError) else str(error)
-    return text.replace(TOKEN, "***")[:300]
+    # The text of an error, without the token of an address: for git, the line that says why, never its whole
+    # output cut in the middle of a word.
+    if isinstance(error, subprocess.CalledProcessError):
+        lines = [l.strip() for l in (error.stderr or b"").decode(errors="replace").splitlines() if l.strip()]
+        why = next((l for l in lines if l.startswith(("fatal:", "error:"))), lines[0] if lines else f"exit {error.returncode}")
+        text = f"git {error.cmd[1]} failed: {why}"
+    elif isinstance(error, subprocess.TimeoutExpired):
+        text = f"git {error.cmd[1]} took more than {error.timeout:g} seconds"
+    else:
+        text = str(error)
+    return cut(text.replace(TOKEN, "***"), 300)
 
 
 class SameHost(urllib.request.HTTPRedirectHandler):
@@ -175,13 +199,35 @@ def write_versions(name, versions, refused=None, failed=None):
 def version_key(text):
     # The order of SemVer 2.0: a pre-release before its release, its parts compared one by one, a number as a
     # number and before a word, the shorter list first when one is the start of the other.
-    m = SEMVER.match(text)
-    parts = tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in m[4][1:].split(".")) if m[4] else ()
-    return (int(m[1]), int(m[2]), int(m[3]), m[4] is None, parts)
+    # Identifiers compare in ASCII order, so RC1 comes before rc1. A version published before the strict rule
+    # (01.0.0) sorts below every valid one, by its text: it is never the latest.
+    m = SEMVER.fullmatch(text)
+    if not m:
+        return (0, 0, 0, 0, False, (), text)
+    parts = tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in m[4].split(".")) if m[4] else ()
+    return (1, int(m[1]), int(m[2]), int(m[3]), m[4] is None, parts, "")
 
 
 def prerelease(version):
-    return SEMVER.match(version)[4] is not None
+    m = SEMVER.fullmatch(version)
+    return bool(m and m[4])
+
+
+def semver_problem(version):
+    # Why the text after the v of a tag is not a version, or None.
+    if SEMVER.fullmatch(version):
+        return None
+    head, plus, build = version.partition("+")
+    if plus and SEMVER.fullmatch(head) and BUILD.fullmatch(build):
+        return (f"{version} has build metadata: a version is its tag, and build metadata does not order versions. "
+                f"Tag v{head} without it")
+    return (f"{version} is not a SemVer 2.0 version: MAJOR.MINOR.PATCH, numbers without leading zeros, then an "
+            f"optional -pre.release of 0-9, A-Z, a-z and -, no part empty")
+
+
+def size_text(size, most):
+    # Bytes, not a rounded MB: 10 MB and 8 KB never reads as the limit.
+    return f"{size:,} bytes, the most is {most:,} bytes ({most / 1048576:g} MB)"
 
 
 def official_name(name):
@@ -304,8 +350,7 @@ def pack(checkout, commit, directory, top):
     entries = tree(checkout, commit, directory)
     unpacked = sum(size for _, _, size in entries)
     if unpacked > MAX_ARCHIVE * UNPACKED_RATIO:
-        raise Refused(f"the files weigh {unpacked / 1048576:.1f} MB, the most is "
-                      f"{MAX_ARCHIVE * UNPACKED_RATIO / 1048576:g} MB unpacked")
+        raise Refused(f"the files weigh {size_text(unpacked, MAX_ARCHIVE * UNPACKED_RATIO)} unpacked")
     files = {inner: git("show", f"{commit}:{path}", cwd=checkout, binary=True) for path, inner, _ in entries}
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
@@ -324,7 +369,7 @@ def versions_of(name):
 def check_dependency(version, dep, req):
     # A dependency is a version of this registry (the minimum of MVS): a client that finds none cannot build the
     # package. A stable version does not depend on a pre-release, which can change under it.
-    if not isinstance(req, str) or not SEMVER.match(req):
+    if not isinstance(req, str) or not SEMVER.fullmatch(req):
         raise Refused(f"{dep} has no version: write the minimum it needs, `\"{dep}\" = \"1.2.0\"`")
     if not valid_name(dep) or dep not in registered():
         raise Refused(f"{dep} is not a package of this registry")
@@ -421,7 +466,7 @@ def check(name, version, manifest, data):
             raise Refused(f"{dep} comes from a path without a version: a published package depends only on the registry")
         check_dependency(version, dep, value if isinstance(value, str) else value.get("version", ""))
     if len(data) > MAX_ARCHIVE:
-        raise Refused(f"the archive of {name} is {len(data) / 1048576:.1f} MB, the most is {MAX_ARCHIVE / 1048576:g} MB")
+        raise Refused(f"the archive of {name} is {size_text(len(data), MAX_ARCHIVE)}")
     # maola check on the 9 targets would run here: the test has no maola in the job.
 
 
@@ -575,19 +620,25 @@ def versions_state(name):
     return found.get("versions", {}), found.get("refused", {}), found.get("failed", {})
 
 
-def waits(tag, commit, refusals, failures):
-    # A tag refused at this commit, or failed MAX_TRIES times at it, waits for a new commit or a request.
+def waits(tag, commit, refusals, failures, only):
+    # A tag refused at this commit waits for a new commit. A tag failed MAX_TRIES times before this rule (now a
+    # refusal) waits in the round; a request reads it again once.
     if refusals.get(tag, {}).get("commit") == commit:
         return True
     failed = failures.get(tag, {})
-    return failed.get("commit") == commit and failed.get("tries", 0) >= MAX_TRIES
+    return not only and failed.get("commit") == commit and failed.get("tries", 0) >= MAX_TRIES
 
 
 def remember_readme(name, version, versions, readme):
-    # The page shows the README of the latest version: a version published below it, or a refused tag, never
-    # replaces it.
-    if readme is not None and version == max(versions, key=version_key):
-        NEW_READMES[name] = (version, readme)
+    # The page shows the README of the latest version by SemVer precedence: a version published below it, or a
+    # refused tag, never replaces it; a latest version without a README, or with one too big to show, clears it.
+    if version == max(versions, key=version_key):
+        NEW_READMES[name] = readme if readme is not None and len(readme) <= README_MAX else None
+
+
+def readme_state(readme):
+    # What the page can show of the README of a version: none, too big (the page links the repository), or yes.
+    return "none" if readme is None else "large" if len(readme) > README_MAX else "yes"
 
 
 def record(name, message):
@@ -607,103 +658,171 @@ def read_manifest(files):
         raise Refused(f"maola.toml cannot be read: {error}")
 
 
+def remote_tags(package):
+    # The tags of the repository and the object each one names, peeled: an annotated tag gives its commit.
+    tags = {}
+    for line in git("ls-remote", "--tags", authed(package["repository"])).splitlines():
+        commit, ref = line.split("\t")
+        if ref.endswith("^{}"):
+            tags[ref[10:-3]] = commit
+        else:
+            tags.setdefault(ref[10:], commit)
+    return tags
+
+
+def new_result():
+    # What a scan decided in this run: a request answers only these. notes are facts for the author (a tag that
+    # moved), never a reason to keep a request open.
+    return {"published": [], "refused": [], "failed": [], "notes": []}
+
+
 def scan(only=None):
     # A package or a tag that fails for a reason that is not a refusal (a host that does not answer, a broken
     # repository) goes to ERRORS and the round goes on with the others; the command fails at the end. A request
-    # (only) reads again the tags refused or failed at their commit: a dependency published since, a host back.
-    published, refused = [], []
+    # (only) reads the new tags, the tags that moved and the failed ones, as the round does, and says what moved.
+    result = new_result()
     for name in registered():
-        if only and name != only:
+        if not only or name == only:
+            scan_package(name, only, result)
+    return result
+
+
+def fail(result, line):
+    result["failed"].append(line)
+    ERRORS.append(line)
+
+
+def scan_package(name, only, result):
+    package = read_toml(os.path.join(package_dir(name), "package.toml"))
+    directory = package.get("directory", "")
+    tag_prefix = directory.strip("/") + "/v" if directory else "v"
+    try:
+        reason = same_repository(name, package)
+        if reason:
+            result["refused"].append(f"{name}: {reason}")
+            return
+        tags = remote_tags(package)
+    except Exception as error:
+        fail(result, f"{name}: the tags cannot be read: {failure(error)}")
+        return
+    for tag, seen in sorted(tags.items()):
+        version = tag[len(tag_prefix):]
+        # A tag that does not start with v and a digit is not meant as a version (vendor, very-old).
+        if not tag.startswith(tag_prefix) or not version[:1].isdigit():
             continue
-        package = read_toml(os.path.join(package_dir(name), "package.toml"))
-        directory = package.get("directory", "")
-        tag_prefix = directory.strip("/") + "/v" if directory else "v"
         try:
-            reason = same_repository(name, package)
-            if reason:
-                refused.append(f"{name}: {reason}")
-                continue
-            remote = git("ls-remote", "--tags", authed(package["repository"]))
+            versions, refusals, failures = versions_state(name)
         except Exception as error:
-            ERRORS.append(f"{name}: the tags cannot be read: {failure(error)}")
+            # A versions.toml that cannot be read stops this package, never the round.
+            fail(result, f"{name}: versions.toml cannot be read: {failure(error)}")
+            return
+        if version in versions:
+            # A version never changes: a tag moved after it was published is ignored, and a request says so.
+            if only and versions[version].get("commit") != seen:
+                result["notes"].append(f"tag {tag} moved after {version} was published: the version stays at commit "
+                                       f"{versions[version].get('commit', '')[:12]}")
             continue
-        tags = {}
-        for line in remote.splitlines():
-            commit, ref = line.split("\t")
-            if ref.endswith("^{}"):
-                tags[ref[10:-3]] = commit
-            else:
-                tags.setdefault(ref[10:], commit)
-        for tag, seen in sorted(tags.items()):
-            if not tag.startswith(tag_prefix):
-                continue
-            version = tag[len(tag_prefix):]
-            try:
-                versions, refusals, failures = versions_state(name)
-            except Exception as error:
-                # A versions.toml that cannot be read stops this package, never the round.
-                ERRORS.append(f"{name}: versions.toml cannot be read: {failure(error)}")
-                break
-            if not SEMVER.match(version) or version in versions or (not only and waits(tag, seen, refusals, failures)):
-                continue
-            try:
-                with tempfile.TemporaryDirectory() as checkout:
-                    git("init", "-q", cwd=checkout)
-                    git("fetch", "-q", "--depth", "1", authed(package["repository"]), f"refs/tags/{tag}", cwd=checkout)
-                    commit = git("rev-parse", "FETCH_HEAD^{commit}", cwd=checkout)
-                    date = git("show", "-s", "--format=%cs", commit, cwd=checkout)
-                    data, files_hash, files = pack(checkout, commit, directory, f"{name.split('/')[-1]}-{version}")
-                    manifest = read_manifest(files)
-                    check(name, version, manifest, data)
-                    archive, url, kept = upload(name, version, {**package, "_data": data, "_hash": files_hash})
-                    if package.get("archive") != archive:
-                        package["archive"] = archive
-                        write_package(name, package)
-                versions[version] = {
-                    "tag": tag, "commit": commit, "hash": files_hash,
-                    "archive": url, "archive_sha256": hashlib.sha256(kept).hexdigest(), "size": len(kept),
-                    "maola_version": manifest["package"].get("maola_version", ""),
-                    "date": date,
-                    "dependencies": [f"{n} {v if isinstance(v, str) else v.get('version', '')}"
-                                     for n, v in sorted(manifest.get("dependencies", {}).items())],
-                    "description": manifest["package"].get("description", ""),
-                    "license": manifest["package"].get("license", ""),
-                    # name, version and license of every C library, as its maola.toml declares them: shown, not checked.
-                    "c_dependencies": [f"{n} {v.get('version', '')} {v.get('license', '')}"
-                                       for n, v in sorted(manifest.get("c-dependencies", {}).items())],
-                    "keywords": manifest["package"].get("keywords", []),
-                    # [build] targets of maola.toml; empty when the key is not there: every target (pacchetti.md).
-                    "targets": manifest.get("build", {}).get("targets", []),
-                    **about(manifest, files),
-                }
-                refusals.pop(tag, None)
-                failures.pop(tag, None)
-                write_versions(name, versions, refusals, failures)
-                # A commit for every version: a run that stops later keeps what it published.
-                commit_main(f"Version {name} {version}")
-                published.append(f"{name} {version}")
-                remember_readme(name, version, versions, files.get("README.md"))
-            except Refused as reason:
-                refused.append(f"{name} {version}: {reason}")
-                refusals[tag] = {"commit": seen, "reason": str(reason)[:300]}
-                failures.pop(tag, None)
-                write_versions(name, versions, refusals, failures)
-                record(name, f"Refused {name} {version}")
-            except Exception as error:
-                ERRORS.append(f"{name} {version}: {failure(error)}")
-                if version in versions:
-                    continue  # written, not pushed: the next commit of this run or the next round carries it
-                before = failures.get(tag, {})
-                tries = before.get("tries", 0) + 1 if before.get("commit") == seen else 1
-                failures[tag] = {"commit": seen, "reason": failure(error), "tries": tries}
-                write_versions(name, versions, refusals, failures)
-                record(name, f"Failed {name} {version}")
-    return published, refused
+        if not waits(tag, seen, refusals, failures, only):
+            publish(name, package, directory, tag, version, seen, result)
 
 
-def close_published(published):
-    # The open requests of a package (register or version) end when one of its versions is published, also by the
-    # round of the tags after a refusal: the comment says what was published.
+def publish(name, package, directory, tag, version, seen, result):
+    versions, refusals, failures = versions_state(name)
+    try:
+        problem = semver_problem(version)
+        if problem:
+            raise Refused(problem)
+        with tempfile.TemporaryDirectory() as checkout:
+            git("init", "-q", cwd=checkout)
+            git("fetch", "-q", "--depth", "1", authed(package["repository"]), f"refs/tags/{tag}", cwd=checkout)
+            kind = git("cat-file", "-t", "FETCH_HEAD^{}", cwd=checkout)
+            if kind != "commit":
+                raise Refused(f"the tag points to a {kind}, not a commit")
+            commit = git("rev-parse", "FETCH_HEAD^{commit}", cwd=checkout)
+            date = git("show", "-s", "--format=%cs", commit, cwd=checkout)
+            data, files_hash, files = pack(checkout, commit, directory, f"{name.split('/')[-1]}-{version}")
+            manifest = read_manifest(files)
+            check(name, version, manifest, data)
+            archive, url, kept = upload(name, version, {**package, "_data": data, "_hash": files_hash})
+            if package.get("archive") != archive:
+                package["archive"] = archive
+                write_package(name, package)
+        versions[version] = version_entry(tag, commit, files_hash, url, kept, date, manifest, files)
+        refusals.pop(tag, None)
+        failures.pop(tag, None)
+        write_versions(name, versions, refusals, failures)
+        # A commit for every version: a run that stops later keeps what it published.
+        commit_main(f"Version {name} {version}")
+        result["published"].append(f"{name} {version}")
+        remember_readme(name, version, versions, files.get("README.md"))
+    except Refused as reason:
+        refuse(name, tag, version, seen, str(reason), result)
+    except Exception as error:
+        if version in versions:
+            ERRORS.append(f"{name} {version}: {failure(error)}")
+            return  # written, not pushed: the next commit of this run or the next round carries it
+        failed(name, tag, version, seen, failure(error), result)
+
+
+def version_entry(tag, commit, files_hash, url, kept, date, manifest, files):
+    package = manifest["package"]
+    return {
+        "tag": tag, "commit": commit, "hash": files_hash,
+        "archive": url, "archive_sha256": hashlib.sha256(kept).hexdigest(), "size": len(kept),
+        "maola_version": package.get("maola_version", ""),
+        "date": date,
+        "dependencies": [f"{n} {v if isinstance(v, str) else v.get('version', '')}"
+                         for n, v in sorted(manifest.get("dependencies", {}).items())],
+        "description": package.get("description", ""),
+        "license": package.get("license", ""),
+        # name, version and license of every C library, as its maola.toml declares them: shown, not checked.
+        "c_dependencies": [f"{n} {v.get('version', '')} {v.get('license', '')}"
+                           for n, v in sorted(manifest.get("c-dependencies", {}).items())],
+        "keywords": package.get("keywords", []),
+        # [build] targets of maola.toml; empty when the key is not there: every target (pacchetti.md).
+        "targets": manifest.get("build", {}).get("targets", []),
+        "readme": readme_state(files.get("README.md")),
+        **about(manifest, files),
+    }
+
+
+def refuse(name, tag, version, seen, reason, result):
+    versions, refusals, failures = versions_state(name)
+    reason = cut(reason, 300)
+    result["refused"].append(f"{name} {version}: {reason}")
+    refusals[tag] = {"commit": seen, "reason": reason}
+    failures.pop(tag, None)
+    write_versions(name, versions, refusals, failures)
+    record(name, f"Refused {name} {version}")
+
+
+def failed(name, tag, version, seen, reason, result):
+    # A failure counts its tries at the same commit: at MAX_TRIES it becomes a refusal with the last reason, so a
+    # broken repository does not fail every round, nor every request, forever.
+    versions, refusals, failures = versions_state(name)
+    before = failures.get(tag, {})
+    tries = before.get("tries", 0) + 1 if before.get("commit") == seen else 1
+    if tries >= MAX_TRIES:
+        ERRORS.append(f"{name} {version}: {reason}")
+        refuse(name, tag, version, seen, f"failed {tries} times, the last: {reason}", result)
+        return
+    fail(result, f"{name} {version}: {reason}")
+    failures[tag] = {"commit": seen, "reason": reason, "tries": tries}
+    write_versions(name, versions, refusals, failures)
+    record(name, f"Failed {name} {version}")
+
+
+def standing_refusals(name):
+    # The tags refused before, in one short line each: the answer of a request with nothing new.
+    _, refusals, _ = versions_state(name)
+    lines = [f"{tag}: {cut(entry.get('reason', ''), 120)}" for tag, entry in sorted(refusals.items())]
+    return lines[:20] + ([f"and {len(lines) - 20} more"] if len(lines) > 20 else [])
+
+
+def close_published(published, skip=None):
+    # The other open requests of a package (register or version) end when one of its versions is published, also by
+    # the round of the tags after a refusal: one comment says what was published. The request of this run (skip)
+    # already has its answer.
     by_name = {}
     for line in published:
         by_name.setdefault(line.rsplit(" ", 1)[0], []).append(line)
@@ -712,7 +831,8 @@ def close_published(published):
         found = api("GET", f"/repos/{ORG}/{REGISTRY}/issues?state=open&type=issues&limit=50&page={page}") or []
         for item in found:
             words = item["title"].split()
-            if len(words) == 2 and words[0] in ("register", "version") and words[1] in by_name:
+            if (len(words) == 2 and words[0] in ("register", "version") and words[1] in by_name
+                    and str(item["number"]) != str(skip)):
                 comment(item["number"], "\n".join(f"published {line}" for line in by_name[words[1]]), close=True)
         if len(found) < 50:
             break
@@ -869,6 +989,39 @@ def policies(site):
             f.write(text)
 
 
+def readme_entry(package, version):
+    # Where the page reads the README of a version: none when the version has none, or one too big to show (the page
+    # links the repository). A version published before this was kept has no "readme", and the page tries.
+    links = readme_links(package["repository"], package.get("directory", ""), version["commit"])
+    state = version.get("readme")
+    if state in ("none", "large"):
+        links["readme_url"] = ""
+    return {**links, "readme_large": state == "large"}
+
+
+def latest_readme(site, name, package, latest, entry):
+    # The latest version reads its README from pages, the same host: the text only, the links stay relative to
+    # readme_raw and readme_page, the repository at the commit.
+    path = os.path.join(site, "readme", *name.split("/")) + ".md"
+    state = latest.get("readme")
+    if state in ("none", "large") and os.path.exists(path):
+        os.remove(path)  # kept from an older latest version: never shown for this one
+    if state is None and not os.path.exists(path):
+        # Not on pages yet (a version published before this rule): the text from the repository, once.
+        url = entry["readme_page"].replace("/src/commit/", "/raw/commit/") + "README.md"
+        try:
+            with OPENER.open(forge_request(url), timeout=TIMEOUT) as response:
+                text = response.read(README_MAX + 1)
+            if len(text) <= README_MAX:
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "wb") as f:
+                    f.write(text)
+        except (urllib.error.URLError, OSError):
+            pass  # a README that cannot be read now: the page links the repository, the next index tries again
+    if os.path.exists(path):
+        entry["readme_url"] = f"{PAGES}/readme/{name}.md"
+
+
 def index_package(site, name, package, versions, counts, used_by, owner):
     # The file index/<name>.json of a package, and its line of search.json.
     ordered = sorted(versions, key=version_key, reverse=True)
@@ -886,26 +1039,9 @@ def index_package(site, name, package, versions, counts, used_by, owner):
             "source_generators": d.get("source_generators", []),
             "analyzers": d.get("analyzers", []),
             "downloads": counts.get((name, v), 0),
-            **readme_links(package["repository"], package.get("directory", ""), d["commit"]),
+            **readme_entry(package, d),
         })
-    # The latest version reads its README from pages, the same host: the text only, the links stay relative to
-    # readme_raw and readme_page, the repository at the commit.
-    latest_readme = os.path.join(site, "readme", *name.split("/")) + ".md"
-    if not os.path.exists(latest_readme):
-        # Not on pages yet (a version published before this rule): the text from the repository, once.
-        raw = readme_links(package["repository"], package.get("directory", ""), entries[-1]["commit"])
-        url = raw["readme_page"].replace("/src/commit/", "/raw/commit/") + "README.md"
-        try:
-            with OPENER.open(forge_request(url), timeout=TIMEOUT) as response:
-                text = response.read()
-            os.makedirs(os.path.dirname(latest_readme), exist_ok=True)
-            with open(latest_readme, "wb") as f:
-                f.write(text)
-        except urllib.error.URLError:
-            pass  # a README that cannot be read now: the page links the repository, the next index tries again
-    if os.path.exists(latest_readme):
-        pages_url = PAGES
-        entries[-1]["readme_url"] = f"{pages_url}/readme/{name}.md"
+    latest_readme(site, name, package, latest, entries[-1])
     total = sum(e["downloads"] for e in entries)
     doc = {"format": 1, "name": name, "description": latest["description"], "license": latest["license"],
            "repository": package["repository"], "directory": package.get("directory", ""),
@@ -942,8 +1078,12 @@ def index():
     # The README of the latest version: kept from the last pages, replaced by the ones published in this run.
     if os.path.isdir(os.path.join(old_pages, "readme")):
         shutil.copytree(os.path.join(old_pages, "readme"), os.path.join(site, "readme"))
-    for name, (version, text) in NEW_READMES.items():
+    for name, text in NEW_READMES.items():
         path = os.path.join(site, "readme", *name.split("/")) + ".md"
+        if text is None:
+            if os.path.exists(path):
+                os.remove(path)  # the latest version has no README to show: the one of an older version goes
+            continue
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "wb") as f:
             f.write(text)
@@ -1001,7 +1141,7 @@ def update():
     # an issue for a maintainer; the bot never merges into main by itself.
     source = CONFIG.get("update", {}).get("from", "https://github.com/maola-lang/zerla")
     git("fetch", "-q", "--no-tags", source, "+refs/tags/v*:refs/tags/zerla/v*")
-    tags = sorted((t[len("zerla/"):] for t in git("tag", "-l", "zerla/v*").splitlines() if SEMVER.match(t[len("zerla/v"):])),
+    tags = sorted((t[len("zerla/"):] for t in git("tag", "-l", "zerla/v*").splitlines() if SEMVER.fullmatch(t[len("zerla/v"):])),
                   key=lambda t: version_key(t[1:]))
     if not tags:
         print(f"no version of Zerla at {source}")
@@ -1048,7 +1188,7 @@ def update():
     sections = []
     for part in changelog.split("\n## ")[1:]:
         head = part.split("\n")[0].strip()
-        if head.startswith("v") and SEMVER.match(head[1:]) and version_key(head[1:]) > version_key(current[1:]):
+        if head.startswith("v") and SEMVER.fullmatch(head[1:]) and version_key(head[1:]) > version_key(current[1:]):
             sections.append("## " + part.strip())
     body = (f"Zerla {current} to {latest}, from {source}.\n\n" + "\n\n".join(sections) +
             "\n\nMerging it changes `tools/` and `site/`: `scan.yml` writes the site again.")
@@ -1141,8 +1281,25 @@ def comment(number, text, close):
         api("PATCH", f"/repos/{ORG}/{REGISTRY}/issues/{number}", {"state": "closed"})
 
 
+def answer(number, name, result):
+    # A request answers only what this run decided, and stays open only when it refused or failed something new:
+    # a refusal from before, at the same commit, is listed once when nothing is new, and the request closes.
+    lines = ([f"published {p}" for p in result["published"]] + [f"refused {r}" for r in result["refused"]] +
+             [f"failed {e}" for e in result["failed"]])
+    if not lines:
+        standing = standing_refusals(name)
+        lines = [f"{name}: nothing new"] + (["refused before, until the tag moves:"] + standing if standing else [])
+    comment(number, "\n".join(lines + result["notes"]), close=not result["refused"] and not result["failed"])
+
+
 def issue():
     number = os.environ["ISSUE_NUMBER"]
+    # A request already answered (closed by the run of another request that published its package) has nothing
+    # left to say: its own run ends quietly.
+    found = api("GET", f"/repos/{ORG}/{REGISTRY}/issues/{number}")
+    if found and found.get("state") == "closed":
+        print(f"issue {number} is closed: nothing to do")
+        return
     title = os.environ["ISSUE_TITLE"].split()
     fields = dict(line.split(":", 1) for line in os.environ.get("ISSUE_BODY", "").splitlines() if ":" in line)
     fields = {k.strip(): v.strip() for k, v in fields.items()}
@@ -1183,17 +1340,15 @@ def issue():
             commit_main(f"Register {name}")
         elif name not in registered():
             raise Refused(f"{name} is not registered: open `register {name}` first")
-        published, refused = scan(name)
+        result = scan(name)
+        published = result["published"]
         commit_main(f"Versions of {name}: " + ", ".join(published) if published else f"Nothing new for {name}")
         # The pages change only with a new version: a request that publishes nothing costs no index, so a flood of
         # issues does not rebuild the site and ask the host for every package each time.
         if published:
             index()
-        lines = ([f"published {p}" for p in published] + [f"refused {r}" for r in refused] +
-                 [f"failed {e}" for e in ERRORS])
-        # A failure keeps the request open, as a refusal does: "no new tag" is only for a round with nothing to say.
-        comment(number, "\n".join(lines) or f"{name}: no new tag", close=not refused and not ERRORS)
-        close_published(published)  # the other open requests of the package, refused before
+        answer(number, name, result)
+        close_published(published, skip=number)  # the other open requests of the package, refused before
     except Refused as reason:
         comment(number, f"error: {reason}", close=False)
         sys.exit(1)
@@ -1214,8 +1369,9 @@ if __name__ == "__main__":
     if command == "issue":
         issue()
     elif command == "scan":
-        published, refused = scan(sys.argv[2] if len(sys.argv) > 2 else None)
-        print("\n".join(published + refused))
+        result = scan(sys.argv[2] if len(sys.argv) > 2 else None)
+        published = result["published"]
+        print("\n".join(published + result["refused"]))
         commit_main("Versions: " + ", ".join(published)) if published else None
         index()
         close_published(published)
