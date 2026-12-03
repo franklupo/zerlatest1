@@ -224,7 +224,8 @@ footer{border-top:1px solid var(--line);padding:40px 0 48px;color:var(--mute);fo
 .foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px}
 .pw{display:inline-flex;align-items:center;gap:8px;color:var(--ink);font:600 17px Sora,sans-serif}.pw b{color:var(--red)}.pw:hover{text-decoration:none}
 @media(prefers-reduced-motion:no-preference){.pw:hover svg{animation:bob 1.2s ease-in-out infinite;transform-origin:50% 80%}}
-.proto{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--mute);text-decoration:none}.proto:hover{color:var(--ink)}
+.proto{display:inline-flex;align-items:center;gap:8px;color:var(--ink);font:600 17px Sora,sans-serif;text-decoration:none}.proto b{color:var(--red)}.proto #zv{font:500 13px "JetBrains Mono",monospace;color:var(--mute)}.proto:hover{text-decoration:none}
+@media(prefers-reduced-motion:no-preference){.proto:hover img{animation:bob 1.2s ease-in-out infinite;transform-origin:50% 80%}}
 .three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(20px,2.5vw,32px)}
 .cards{list-style:none;margin:0;padding:0;display:grid;gap:12px}
 .card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding:16px 18px;border-radius:12px;background:var(--soft);border:1px solid var(--line);color:var(--ink)}
@@ -251,7 +252,7 @@ footer{border-top:1px solid var(--line);padding:40px 0 48px;color:var(--mute);fo
  <div class="wrap" id="head"></div>
 </header>
 <main class="wrap" id="view"><p class="empty">Loading the index&hellip;</p></main>
-<footer><div class="wrap foot"><a class="pw" href="https://github.com/maola-lang/maola" rel="noopener">Powered by <b>Maola</b><svg viewBox="14 6 172 234" width="18" height="22" aria-hidden="true"><path d="M100 62 C150 56 186 86 178 132 C170 182 125 216 100 234 C75 216 30 182 22 132 C14 86 50 56 100 62 Z" fill="#D7263D"/><path d="M43 75 C43 59 50 53 64 53 L82 53 C94 53 100 45 100 20 C100 45 106 53 118 53 L136 53 C150 53 157 59 157 75" fill="none" stroke="#2E7D4F" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/></svg></a><span class="own" id="owner"></span><a class="proto" href="https://github.com/maola-lang/zerla" rel="noopener" title="zerla on GitHub"><img src="logo.svg" alt="" width="22" height="22">zerla <span id="zv"></span></a></div></footer>
+<footer><div class="wrap foot"><a class="pw" href="https://github.com/maola-lang/maola" rel="noopener">Powered by <b>Maola</b><svg viewBox="14 6 172 234" width="18" height="22" aria-hidden="true"><path d="M100 62 C150 56 186 86 178 132 C170 182 125 216 100 234 C75 216 30 182 22 132 C14 86 50 56 100 62 Z" fill="#D7263D"/><path d="M43 75 C43 59 50 53 64 53 L82 53 C94 53 100 45 100 20 C100 45 106 53 118 53 L136 53 C150 53 157 59 157 75" fill="none" stroke="#2E7D4F" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/></svg></a><span class="own" id="owner"></span><a class="proto" href="https://github.com/maola-lang/zerla" rel="noopener" title="zerla on GitHub"><b>Zerla</b><img src="logo.svg" alt="" width="24" height="24"><span id="zv"></span></a></div></footer>
 <script>
 {
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
