@@ -27,6 +27,7 @@
 - The footer: the registry and its description, columns of links (Packages, Registry, Policies, Project), the owner and "Powered by" on the last line; three slats in place of the fade, and strawberries that hop along them into the Zerla (still with reduced motion).
 - `policies/`: security, usage and privacy, texts to start from, on the site at `#policies/<name>`. `[site] contact` and `security_contact` in `zerla.toml`. A registry that edits them adds `policies/** merge=ours` to `.gitattributes` (docs/update.md).
 - The fonts (Sora, Inter, JetBrains Mono) and the scripts (marked, DOMPurify, highlight.js) are files of the site, in `site/vendor/`: the page loads nothing from Google Fonts, jsDelivr or cdnjs. On Forgejo and Gitea, add `.js`, `.css`, `.woff2` and `.txt` to the types of the nginx block (docs/setup.md).
+- The header keeps Publish and the theme: the link to the repository of the registry is in the footer only.
 - The title of the tab on the Publish page reads `Publish · <title>`, not `&middot;`.
 
 ## v0.3.1

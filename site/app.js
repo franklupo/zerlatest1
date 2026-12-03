@@ -259,10 +259,6 @@ function applyConfig(){
   if(pol.length){document.getElementById('fpol').innerHTML=pol.map(n=>'<li><a href="#policies/'+esc(n)+'">'+esc(POLNAME[n]||n)+'</a></li>').join('');document.getElementById('fpolc').hidden=false}
   const li=(u,t)=>'<li><a href="'+esc(safe(u))+'" target="_blank" rel="noopener">'+esc(t)+'</a></li>';
   document.getElementById('freg').innerHTML=(R.repository?li(R.repository,'Repository'):'')+(R.issues?li(R.issues,'Open a request'):'')+(R.repository?li(R.repository.replace(/\/$/,'')+'/issues','Requests'):'')+(S.links||[]).map(l=>li(l.url,l.text)).join('');
-  const gh=document.querySelector('nav a.gh');
-  if(R.repository){gh.href=safe(R.repository);gh.target='_blank';gh.rel='noopener';gh.title=gh.ariaLabel='The registry: '+(R.path||R.repository);
-    if(!/^https:\/\/github\.com\//.test(R.repository))gh.innerHTML=IC.repo.replace(/width="20" height="20"/,'width="24" height="24"')}
-  else gh.remove();
 }
 // The parade of the footer: a strawberry hops along the top slat and jumps into the zerla; the zerla fills up, shakes
 // and empties. Only while the footer is on screen, and never with reduced motion: then the zerla stays full.
