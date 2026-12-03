@@ -45,6 +45,20 @@ max_size_mb = 51200                     # when the zips of an archive would pass
 
 Until this file is on `main`, the workflows start and stop at once: nothing runs.
 
+The page is yours too, with an optional `[site]`: the title of the tab, the line after the name in the header, the
+title of the home page (the word "Maola" in it gets the strawberry), the color of buttons and links, and a logo, a file
+of this repository. The links to the registry (the icon in the header, "Report this package", the Publish page) need
+nothing: the bot writes them from where the registry runs, and the icon is GitHub's only on GitHub.
+
+```toml
+[site]
+title = "Acme, Maola packages"
+tagline = "what Acme builds with Maola"
+heading = "The Maola packages of Acme"
+accent = "#0b6bcb"
+logo = "assets/acme.svg"
+```
+
 ## 3. Give the bot a token
 
 The bot pushes to this repository (`main`, `stats`, `pages`), creates the archive repositories, uploads the zips,

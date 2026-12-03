@@ -448,6 +448,17 @@ def stats():
         git("push", "-q", authed(f"{FORGE}/{ORG}/{REGISTRY}.git"), "stats", cwd=work)
 
 
+def site_config(site):
+    # [site] of zerla.toml: every key optional. The logo is a file of the registry, copied to pages as brand.<ext>.
+    config = CONFIG.get("site", {})
+    logo = ""
+    if config.get("logo"):
+        logo = "brand" + os.path.splitext(config["logo"])[1]
+        shutil.copyfile(os.path.join(ROOT, config["logo"]), os.path.join(site, logo))
+    return {"title": config.get("title", ""), "tagline": config.get("tagline", ""), "heading": config.get("heading", ""),
+            "accent": config.get("accent", ""), "logo": logo}
+
+
 def index():
     counts = downloads()
     site = tempfile.mkdtemp()
@@ -542,7 +553,11 @@ def index():
                        "gives": [k for k in ("tools", "source_generators", "analyzers") if latest.get(k)]})
     pages = PAGES
     with open(os.path.join(site, "config.json"), "w", newline="\n") as f:
-        json.dump({"format": 1, "name": CONFIG["registry"]["name"], "index": pages + "/index/", "search": pages + "/search.json"}, f, indent=1)
+        json.dump({"format": 1, "name": CONFIG["registry"]["name"], "index": pages + "/index/", "search": pages + "/search.json",
+                   # For the site: where the registry lives, and [site] of zerla.toml.
+                   "registry": {"repository": f"{FORGE}/{ORG}/{REGISTRY}", "path": f"{ORG}/{REGISTRY}",
+                                "issues": f"{FORGE}/{ORG}/{REGISTRY}/issues/new"},
+                   "site": site_config(site)}, f, indent=1)
     with open(os.path.join(site, "search.json"), "w", newline="\n") as f:
         json.dump({"format": 1, "packages": search}, f, indent=1)
     # The page of zerla, from site/ of the registry: it reads only the JSON written here.
