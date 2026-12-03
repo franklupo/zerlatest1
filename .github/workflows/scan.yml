@@ -1,5 +1,10 @@
-# The round of the tags: every new tag of a registered package becomes a version, by itself.
+# The round of the tags: every new tag of a registered package becomes a version, by itself. A push that changes the
+# configuration, the page or the bot writes the site again at once; the commits of the bot touch only packages/, so
+# they never start it again.
 on:
+  push:
+    branches: [main]
+    paths: [zerla.toml, archives.toml, "site/**", "tools/**"]
   schedule:
     - cron: "*/30 * * * *"
   workflow_dispatch:
