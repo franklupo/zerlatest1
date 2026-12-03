@@ -3,6 +3,16 @@
 
 # Changelog
 
+## v0.3.0
+
+- The token of the bot goes only to its own host: a package lives in a repository of the host of the registry.
+- `register` proves the domain of a name: `[owners]` of `zerla.toml`, `/.well-known/maola` or the TXT record `_maola.<domain>`. Add `[owners]` for the domains you already host.
+- A package or a tag that fails no longer stops the round: the others go on, the job fails at the end with the errors.
+- A commit for every version, put on top of `main` when it moved; a zip uploaded by a run that stopped is taken again.
+- Every call to the network waits at most 60 seconds.
+- The site: a link from a package goes out only as http(s), the scripts from a CDN carry their hash, a link that leaves the site opens in a new page, a new footer.
+- GitHub is not supported yet: the bot speaks the API of Forgejo and Gitea.
+
 ## v0.2.1
 
 - `docs/update.md`: the pull request of `update.yml` explained.

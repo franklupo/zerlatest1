@@ -5,7 +5,7 @@
 
 **zerla** is a package registry for [Maola <img src="docs/maola.svg" alt="" height="18">](https://github.com/maola-lang/maola) with no server and no database: a git
 repository holds the registry, its workflows are the bot, the releases of a few more repositories hold the zips, and a
-static site shows it all. It runs on GitHub, Forgejo and Gitea.
+static site shows it all. It runs on Forgejo and Gitea; GitHub comes next.
 
 The registry of Maola is one of these: `maola-lang/zerla-index`, at <https://zerla.maola.dev>.
 

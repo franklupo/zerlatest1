@@ -5,6 +5,8 @@
 on:
   issues:
     types: [opened]
+# No concurrency group: on GitHub a group keeps one waiting run and cancels the others, and a request is never
+# dropped. Two runs that write main meet in the push: the bot puts its commit on top of main and tries again.
 jobs:
   request:
     runs-on: ubuntu-latest

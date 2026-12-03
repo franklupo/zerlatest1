@@ -27,6 +27,11 @@ NAME = re.compile(r"^[a-z0-9.-]+\.[a-z]+(/[a-z0-9_]+)+$")
 OFFICIAL = CONFIG["registry"].get("official", "")
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)(-[0-9a-z.]+)?$")
 ROOT = os.getcwd()
+# Every call to the network waits at most this long: a host that does not answer fails the step, it never hangs it.
+TIMEOUT = 60
+# A repository of a package is a repository of this host: the token of the bot goes only there, and the host says who
+# can write to it.
+REPOSITORY = re.compile(re.escape(FORGE) + r"/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
 
 # The READMEs of the versions published in this run: index() writes them to readme/<name>.md of pages.
@@ -37,6 +42,16 @@ class Refused(Exception):
     pass
 
 
+# What failed in this run, not by a refusal: printed at the end, and the command exits with 1.
+ERRORS = []
+
+
+def failure(error):
+    # The text of an error, without the token of an address.
+    text = error.stderr.decode(errors="replace").strip() if isinstance(error, subprocess.CalledProcessError) else str(error)
+    return text.replace(TOKEN, "***")[:300]
+
+
 def api(method, path, body=None, raw=None, content_type="application/json"):
     data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
     request = urllib.request.Request(FORGE + "/api/v1" + path, data=data, method=method)
@@ -44,7 +59,7 @@ def api(method, path, body=None, raw=None, content_type="application/json"):
     if data is not None:
         request.add_header("Content-Type", content_type)
     try:
-        with urllib.request.urlopen(request) as response:
+        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
             text = response.read()
             return json.loads(text) if text else None
     except urllib.error.HTTPError as error:
@@ -59,6 +74,9 @@ def git(*args, cwd=ROOT, binary=False):
 
 
 def authed(url):
+    # The token goes only to this host: a repository anywhere else is read without it.
+    if not url.startswith(FORGE + "/"):
+        return url
     return url.replace("://", f"://x-access-token:{TOKEN}@", 1)
 
 
@@ -271,8 +289,17 @@ def upload(name, version, package):
     asset_name = f"{version}.zip"
     for archive in archives():
         release = release_of(archive, name)
-        if release and any(a["name"] == asset_name for a in release.get("assets") or []):
-            raise Refused(f"{name} {version} is already in the archive: an archive is never written twice")
+        asset = next((a for a in (release or {}).get("assets") or [] if a["name"] == asset_name), None)
+        if asset:
+            # A run that stopped after the upload and before its commit: the zip of the same commit is the same
+            # bytes, so the version is taken from the archive; another zip under the same name is refused.
+            tag = urllib.parse.quote(name.replace("/", "+"), safe="+")
+            url = f"{FORGE}/{ORG}/{archive}/releases/download/{tag}/{asset_name}"
+            request = urllib.request.Request(url, headers={"Authorization": "token " + TOKEN})
+            with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+                if hashlib.sha256(response.read()).digest() == hashlib.sha256(data).digest():
+                    return archive, url
+            raise Refused(f"{name} {version} is already in the archive with other bytes: an archive is never written twice")
     archive = package.get("archive")
     if not archive or archive in closed() or full(archive, len(data)):
         archive = current_archive(len(data))  # a new package, or its archive is closed or full: the last archive
@@ -297,6 +324,8 @@ def upload(name, version, package):
 
 
 def scan(only=None):
+    # A package or a tag that fails for a reason that is not a refusal (a host that does not answer, a broken
+    # repository) goes to ERRORS and the round goes on with the others; the command fails at the end.
     published, refused = [], []
     for name in registered():
         if only and name != only:
@@ -306,7 +335,11 @@ def scan(only=None):
         versions = read_toml(versions_path).get("versions", {})
         directory = package.get("directory", "")
         tag_prefix = directory.strip("/") + "/v" if directory else "v"
-        remote = git("ls-remote", "--tags", authed(package["repository"]))
+        try:
+            remote = git("ls-remote", "--tags", authed(package["repository"]))
+        except Exception as error:
+            ERRORS.append(f"{name}: the tags cannot be read: {failure(error)}")
+            continue
         tags = {}
         for line in remote.splitlines():
             commit, ref = line.split("\t")
@@ -353,9 +386,13 @@ def scan(only=None):
                     **about(manifest, files),
                 }
                 write_versions(name, versions)
+                # A commit for every version: a run that stops later keeps what it published.
+                commit_main(f"Version {name} {version}")
                 published.append(f"{name} {version}")
             except Refused as reason:
                 refused.append(f"{name} {version}: {reason}")
+            except Exception as error:
+                ERRORS.append(f"{name} {version}: {failure(error)}")
     return published, refused
 
 
@@ -382,8 +419,11 @@ def commit_main(message):
     if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=ROOT).returncode == 0:
         return False
     git("-c", "user.name=zerla-bot", "-c", "user.email=zerla-bot@localhost", "commit", "-q", "-m", message)
-    git("push", "-q", "origin", "HEAD:main")
-    return True
+    for attempt in range(5):
+        if subprocess.run(["git", "push", "-q", "origin", "HEAD:main"], cwd=ROOT, capture_output=True).returncode == 0:
+            return True
+        git("-c", "user.name=zerla-bot", "-c", "user.email=zerla-bot@localhost", "pull", "-q", "--rebase", "origin", "main")
+    raise RuntimeError("main moved five times while the bot pushed")
 
 
 def downloads():
@@ -528,7 +568,7 @@ def index():
             url = raw["readme_page"].replace("/src/commit/", "/raw/commit/") + "README.md"
             try:
                 request = urllib.request.Request(url, headers={"Authorization": "token " + TOKEN})
-                text = urllib.request.urlopen(request).read()
+                text = urllib.request.urlopen(request, timeout=TIMEOUT).read()
                 os.makedirs(os.path.dirname(latest_readme), exist_ok=True)
                 with open(latest_readme, "wb") as f:
                     f.write(text)
@@ -643,6 +683,36 @@ def update():
     print(f"zerla {latest}: pull request opened")
 
 
+def prove(name, repository):
+    # Who may take a name under a domain (proposal, "Chi possiede un nome"): the owners that zerla.toml trusts for
+    # the domain, or the domain itself, listing the repository in https://<domain>/.well-known/maola or in the TXT
+    # record _maola.<domain>, one address per line or per string.
+    domain = name.split("/")[0]
+    account = repository.split("/")[-2]
+    trusted = CONFIG.get("owners", {}).get(domain)
+    if trusted is not None:
+        if account in trusted:
+            return
+        raise Refused(f"{domain} belongs to {', '.join(trusted)} in this registry, not to {account}")
+    listed = set()
+    try:
+        with urllib.request.urlopen(f"https://{domain}/.well-known/maola", timeout=TIMEOUT) as response:
+            listed |= {line.strip().rstrip("/") for line in response.read().decode(errors="replace").splitlines()}
+    except Exception:
+        pass
+    try:
+        request = urllib.request.Request(f"https://cloudflare-dns.com/dns-query?name=_maola.{domain}&type=TXT",
+                                         headers={"Accept": "application/dns-json"})
+        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+            for answer in json.loads(response.read()).get("Answer", []):
+                listed |= {part.rstrip("/") for part in re.findall(r'"([^"]*)"', answer.get("data", ""))}
+    except Exception:
+        pass
+    if repository not in listed:
+        raise Refused(f"{domain} does not list {repository}: write it in https://{domain}/.well-known/maola "
+                      f"or in the TXT record _maola.{domain}")
+
+
 def can_write(user, repository):
     owner, repo = repository.rstrip("/").split("/")[-2:]
     permission = api("GET", f"/repos/{owner}/{repo}/collaborators/{user}/permission")
@@ -676,11 +746,15 @@ def issue():
             repository = fields.get("repository", "")
             if not repository:
                 raise Refused("the field `repository:` is missing")
+            repository = repository.rstrip("/").removesuffix(".git")
+            if not REPOSITORY.match(repository):
+                raise Refused(f"the repository is `{FORGE}/<owner>/<repository>`: this registry reads packages from {FORGE}")
             if official and not repository.startswith(f"{FORGE}/{ORG}/"):
                 raise Refused(f"{name} is an official name: its repository is under {FORGE}/{ORG}/")
             if not can_write(user, repository):
                 raise Refused(f"{user} cannot write to {repository}")
-            # The proof of the domain (TXT _maola.<domain> or .well-known/maola) would be checked here.
+            if not official:
+                prove(name, repository)
             write_package(name, {"name": name, "repository": repository, "directory": fields.get("directory", ""),
                                  "owner": user})
             commit_main(f"Register {name}")
@@ -694,6 +768,12 @@ def issue():
         close_published(published)  # the other open requests of the package, refused before
     except Refused as reason:
         comment(number, f"error: {reason}", close=False)
+        sys.exit(1)
+
+
+def finish():
+    if ERRORS:
+        print("\n".join("error: " + e for e in ERRORS), file=sys.stderr)
         sys.exit(1)
 
 
@@ -714,3 +794,4 @@ if __name__ == "__main__":
         update()
     elif command == "index":
         index()
+    finish()

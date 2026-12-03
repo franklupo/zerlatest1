@@ -12,6 +12,9 @@ official = ""                           # names only the owner of this repositor
 [packages]
 max_size_mb = 10                        # the most a zip of a version can weigh
 
+[owners]
+# "acme.example" = ["acme"]             # the domain belongs to these accounts: no other proof is asked
+
 [archives]
 max_packages = 10000                    # after this, a new package goes to a new archive
 max_size_mb = 51200                     # when the zips of an archive would pass this, the archive closes

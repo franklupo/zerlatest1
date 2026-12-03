@@ -19,7 +19,7 @@ What you need:
 | Forgejo | tried: Forgejo 15 with forgejo-runner 12, the whole flow |
 | Gitea | the same API and workflows as Forgejo; not tried |
 | Codeberg | Forgejo: the same token and workflows; runners and Pages to check |
-| GitHub | the workflows are written for it; not tried yet |
+| GitHub | not yet: the workflows run there, but the bot speaks the API of Forgejo and Gitea (`/api/v1`, uploads, paging) |
 | GitLab | not supported yet (see the end) |
 
 ## 1. Make the repository
@@ -131,6 +131,14 @@ The bot writes the index and the site to the branch `pages` on the first run. Se
       listen 80;
       absolute_redirect off;
       location = / { rewrite ^ /index.html last; }
+      # The READMEs of the packages, read by the page from the same origin: the raw files of the host.
+      location /forge/ {
+          proxy_pass https://forge.example.org/;
+          proxy_hide_header Content-Type;
+          proxy_hide_header X-Content-Type-Options;
+          proxy_hide_header Set-Cookie;
+          add_header Content-Type $page_type always;
+      }
       location / {
           proxy_pass https://forge.example.org/acme/registry/raw/branch/pages/;
           proxy_hide_header Content-Type;

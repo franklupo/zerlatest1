@@ -20,6 +20,24 @@ repository) comes from the workflow, never from here. A push that changes it wri
 |---|---|---|
 | `max_size_mb` | `10` | the most the zip of a version can weigh; a bigger one is refused |
 
+## `[owners]`
+
+Who may register a name under a domain. A name starts with a domain (`acme.example/db`); the person who opens
+`register` proves it in one of three ways, the first that applies:
+
+1. the domain is a key here: the repository must belong to one of the accounts or organizations listed;
+2. `https://<domain>/.well-known/maola` lists the address of the repository, one per line;
+3. the TXT record `_maola.<domain>` holds the address of the repository.
+
+A company registry writes its own domains here, and nobody else takes them:
+
+```toml
+[owners]
+"acme.example" = ["acme", "acme-labs"]
+```
+
+Names under `official` of `[registry]` need no proof: their repository is under the organization of the registry.
+
 ## `[archives]`
 
 | Key | Default | What it changes |

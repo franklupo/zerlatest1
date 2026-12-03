@@ -222,7 +222,9 @@ dd{margin:0;overflow-wrap:anywhere}
 body{min-height:100dvh;display:flex;flex-direction:column}main.wrap{flex:1 0 auto;width:100%;box-sizing:border-box}
 footer{border-top:1px solid var(--line);padding:40px 0 48px;color:var(--mute);font-size:14px;margin-top:40px;background:radial-gradient(1000px 520px at 60% calc(100% + 160px),rgba(215,38,61,.45),transparent 70%),radial-gradient(700px 420px at 0% 45%,rgba(67,160,71,.22),transparent 70%),var(--head)}
 .foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px}
-.pw{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;color:var(--ink);font:600 17px Sora,sans-serif}.pw a{display:inline-flex;align-items:center;gap:6px;text-decoration:none}.pw b{color:var(--red)}
+.pw{display:inline-flex;flex-wrap:wrap;align-items:center;gap:10px;color:var(--mute);font:500 14px Inter,sans-serif;letter-spacing:.02em}.pw a{display:inline-flex;align-items:center;gap:8px;padding:6px 14px 6px 10px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.03);text-decoration:none;transition:border-color .2s,background .2s,transform .2s}
+.pw a:hover{border-color:var(--red);background:rgba(220,38,38,.08);transform:translateY(-1px)}
+.pw a img,.pw a svg{width:26px;height:26px;order:-1}.pw b{color:var(--red);font:700 17px Sora,sans-serif;letter-spacing:0}
 @media(prefers-reduced-motion:no-preference){.pw a:hover svg,.pw a:hover img{animation:bob 1.2s ease-in-out infinite;transform-origin:50% 80%}}
 
 .three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(20px,2.5vw,32px)}
@@ -251,9 +253,10 @@ footer{border-top:1px solid var(--line);padding:40px 0 48px;color:var(--mute);fo
  <div class="wrap" id="head"></div>
 </header>
 <main class="wrap" id="view"><p class="empty">Loading the index&hellip;</p></main>
-<footer><div class="wrap foot"><span class="pw">Powered by <a href="https://github.com/maola-lang/zerla" rel="noopener" title="zerla on GitHub"><b>Zerla</b><img src="logo.svg" alt="" width="24" height="24"></a> for <a href="https://github.com/maola-lang/maola" rel="noopener" title="Maola on GitHub"><b>Maola</b><svg viewBox="14 6 172 234" width="18" height="22" aria-hidden="true"><path d="M100 62 C150 56 186 86 178 132 C170 182 125 216 100 234 C75 216 30 182 22 132 C14 86 50 56 100 62 Z" fill="#D7263D"/><path d="M43 75 C43 59 50 53 64 53 L82 53 C94 53 100 45 100 20 C100 45 106 53 118 53 L136 53 C150 53 157 59 157 75" fill="none" stroke="#2E7D4F" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/></svg></a></span><span class="own" id="owner"></span></div></footer>
+<footer><div class="wrap foot"><span class="pw">Powered by <a href="https://github.com/maola-lang/zerla" target="_blank" rel="noopener" title="zerla on GitHub"><b>Zerla</b><img src="logo.svg" alt="" width="24" height="24"></a> for <a href="https://github.com/maola-lang/maola" target="_blank" rel="noopener" title="Maola on GitHub"><b>Maola</b><svg viewBox="14 6 172 234" width="18" height="22" aria-hidden="true"><path d="M100 62 C150 56 186 86 178 132 C170 182 125 216 100 234 C75 216 30 182 22 132 C14 86 50 56 100 62 Z" fill="#D7263D"/><path d="M43 75 C43 59 50 53 64 53 L82 53 C94 53 100 45 100 20 C100 45 106 53 118 53 L136 53 C150 53 157 59 157 75" fill="none" stroke="#2E7D4F" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/></svg></a></span><span class="own" id="owner"></span></div></footer>
 <script>
 {
+const safe=s=>/^https?:\/\//i.test(String(s??''))?String(s):'#';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const idOf=n=>'p-'+n.toLowerCase().replace(/[^a-z0-9]+/g,'-');
 const vidOf=v=>v.toLowerCase().replace(/[^a-z0-9]+/g,'-');
@@ -285,9 +288,12 @@ function hl(code){
     i=re.lastIndex}
   return out+esc(code.slice(i));
 }
+const SRI={'https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js':'sha384-948ahk4ZmxYVYOc+rxN1H2gM1EJ2Duhp7uHtZ4WSLkV4Vtx5MUqnV+l7u9B+jFv+',
+ 'https://cdn.jsdelivr.net/npm/dompurify@3.5.0/dist/purify.min.js':'sha384-DOUwTXbuiiQxlONuue5N42674XXDfjIJ/LTPtJMZ2ZV1Ir4NRQ3OnM/yM505YQAc',
+ 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/highlight.min.js':'sha384-RH2xi4eIQ/gjtbs9fUXM68sLSi99C7ZWBRX1vDrVv6GQXRibxXLbwO2NGZB74MbU'};
 const HLJS_URL='https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/highlight.min.js';
 const hljsReady=new Promise(res=>{
-  const t=document.createElement('script');t.src=HLJS_URL;t.async=true;
+  const t=document.createElement('script');t.src=HLJS_URL;t.integrity=SRI[HLJS_URL];t.crossOrigin='anonymous';t.async=true;
   t.onload=()=>{const h=window.hljs;h.registerLanguage('maola',()=>({name:'Maola',keywords:{keyword:[...KW].filter(w=>!['true','false','none'].includes(w)),literal:['true','false','none']},
     contains:[h.C_LINE_COMMENT_MODE,h.QUOTE_STRING_MODE,h.C_NUMBER_MODE,
       {className:'type',begin:/\b[A-Z]\w*/},
@@ -296,7 +302,7 @@ const hljsReady=new Promise(res=>{
   t.onerror=()=>res(null);document.head.appendChild(t);
 });
 let HL=null;
-const loadJs=u=>new Promise(res=>{const t=document.createElement('script');t.src=u;t.async=true;t.onload=()=>res(true);t.onerror=()=>res(false);document.head.appendChild(t)});
+const loadJs=u=>new Promise(res=>{const t=document.createElement('script');t.src=u;t.integrity=SRI[u];t.crossOrigin='anonymous';t.async=true;t.onload=()=>res(true);t.onerror=()=>res(false);document.head.appendChild(t)});
 const mdReady=Promise.all([loadJs('https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js'),loadJs('https://cdn.jsdelivr.net/npm/dompurify@3.5.0/dist/purify.min.js')]).then(([a,b])=>a&&b&&window.marked&&window.DOMPurify?{marked:window.marked,purify:window.DOMPurify}:null);
 function renderReadme(text,v,lib){
   if(!lib)return md(text);
@@ -304,7 +310,7 @@ function renderReadme(text,v,lib){
   const box=document.createElement('div');box.innerHTML=html;
   const raw=(v.readme_raw||v.readme_url)?new URL(v.readme_raw||v.readme_url,location.href):null,page=v.readme_page?new URL(v.readme_page,location.href):null;
   box.querySelectorAll('img[src]').forEach(i=>{if(raw)i.src=new URL(i.getAttribute('src'),raw).href;i.loading='lazy'});
-  box.querySelectorAll('a[href]').forEach(a=>{const h=a.getAttribute('href');if(h.startsWith('#'))return;
+  box.querySelectorAll('a[href]').forEach(a=>{const h=a.getAttribute('href');if(h.startsWith('#'))return;a.target='_blank';
     if(page&&!/^[a-z][a-z0-9+.-]*:/i.test(h))a.href=new URL(h,page).href;a.rel='nofollow noopener'});
   box.querySelectorAll('pre code').forEach(c=>{const m=/language-([\w+-]+)/.exec(c.className||'');c.classList.add('hljs');c.innerHTML=code(c.textContent,m?m[1]:'')});
   return box.innerHTML;
@@ -318,7 +324,7 @@ function inline(t){
   let s=esc(t);
   s=s.replace(/`([^`]+)`/g,(_,c)=>'<code>'+c+'</code>');
   s=s.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>');
-  s=s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,(_,a,h)=>'<a href="'+h+'" rel="nofollow noopener">'+a+'</a>');
+  s=s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,(_,a,h)=>'<a href="'+h+'" target="_blank" target="_blank" rel="nofollow noopener">'+a+'</a>');
   return s;
 }
 function md(src){
@@ -483,17 +489,17 @@ function applyConfig(){
   // The banner of [site]: plain text and an optional link; closed with its button, remembered until the text changes.
   const bn=document.getElementById('banner'),key='zerla-banner';
   if(S.banner&&localStorage.getItem(key)!==S.banner){
-    bn.innerHTML='<div class="wrap"><span>'+(S.banner_link?'<a href="'+esc(S.banner_link)+'" rel="noopener">'+esc(S.banner)+'</a>':esc(S.banner))+'</span><button type="button" aria-label="Close" title="Close">&times;</button></div>';
+    bn.innerHTML='<div class="wrap"><span>'+(S.banner_link?'<a href="'+esc(safe(S.banner_link))+'" target="_blank" rel="noopener">'+esc(S.banner)+'</a>':esc(S.banner))+'</span><button type="button" aria-label="Close" title="Close">&times;</button></div>';
     bn.hidden=false;bn.querySelector('button').addEventListener('click',()=>{localStorage.setItem(key,S.banner);bn.hidden=true});
   }
   // The links of [site] in the header, before Publish: an intranet, a support page.
   const nav=document.querySelector('header nav');
-  (S.links||[]).slice().reverse().forEach(l=>nav.insertAdjacentHTML('afterbegin','<a class="lnk" href="'+esc(l.url)+'" rel="noopener">'+esc(l.text)+'</a>'));
+  (S.links||[]).slice().reverse().forEach(l=>nav.insertAdjacentHTML('afterbegin','<a class="lnk" href="'+esc(safe(l.url))+'" target="_blank" rel="noopener">'+esc(l.text)+'</a>'));
   // The owner of the registry in the footer, with its site: the company that runs it.
   const ow=S.owner||{};
-  if(ow.name)document.getElementById('owner').innerHTML=ow.url?'<a href="'+esc(ow.url)+'" rel="noopener">'+esc(ow.name)+'</a>':esc(ow.name);
+  if(ow.name)document.getElementById('owner').innerHTML=ow.url?'<a href="'+esc(safe(ow.url))+'" target="_blank" rel="noopener">'+esc(ow.name)+'</a>':esc(ow.name);
   const gh=document.querySelector('nav a.gh');
-  if(R.repository){gh.href=R.repository;gh.title=gh.ariaLabel='The registry: '+(R.path||R.repository);
+  if(R.repository){gh.href=safe(R.repository);gh.target='_blank';gh.rel='noopener';gh.title=gh.ariaLabel='The registry: '+(R.path||R.repository);
     if(!/^https:\/\/github\.com\//.test(R.repository))gh.innerHTML=IC.repo.replace(/width="20" height="20"/,'width="24" height="24"')}
   else gh.remove();
 }
@@ -529,7 +535,7 @@ function meta(d,v){
   return '<div class="box"><h2>Metadata</h2><ul class="meta">'
     +r(IC.date,esc(ago(v.date)),fmtDate(v.date))
     +r(IC.maola,'Maola &ge; '+esc(v.maola_version),'The oldest Maola that builds this version')
-    +(d.company&&d.company.name?r(IC.company,d.company.url?'<a href="'+esc(d.company.url)+'" rel="nofollow noopener">'+esc(d.company.name)+'</a>':esc(d.company.name),'Company'):'')
+    +(d.company&&d.company.name?r(IC.company,d.company.url?'<a href="'+esc(safe(d.company.url))+'" target="_blank" rel="nofollow noopener">'+esc(d.company.name)+'</a>':esc(d.company.name),'Company'):'')
     +((d.authors||[]).length?r(IC.person,esc(d.authors.join(', ')),'Authors'):'')
     +r(IC.license,esc(d.license).replace(/ (OR|AND) /g,' <small>$1</small> '),'License')
     +r(IC.target,(v.targets||[]).length?esc(v.targets.join(', ')):'All targets','[build] targets of its maola.toml; every target of maola targets when it names none')
@@ -540,7 +546,7 @@ function meta(d,v){
 }
 function owners(d){
   if(!d.owners||!d.owners.length)return '';
-  return '<div class="box"><h2>Owners</h2><ul class="owners">'+d.owners.map(o=>'<li><a href="'+esc(o.url)+'" rel="nofollow noopener">'+(o.avatar?'<img src="'+esc(o.avatar)+'" alt="" width="32" height="32" loading="lazy">':'<span class="av">'+esc(o.login.slice(0,1).toUpperCase())+'</span>')+'<span>'+esc(o.login)+'</span></a></li>').join('')+'</ul></div>';
+  return '<div class="box"><h2>Owners</h2><ul class="owners">'+d.owners.map(o=>'<li><a href="'+esc(safe(o.url))+'" target="_blank" rel="nofollow noopener">'+(o.avatar?'<img src="'+esc(o.avatar)+'" alt="" width="32" height="32" loading="lazy">':'<span class="av">'+esc(o.login.slice(0,1).toUpperCase())+'</span>')+'<span>'+esc(o.login)+'</span></a></li>').join('')+'</ul></div>';
 }
 function cmpv(a,b){const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<3;i++)if(x[i]!==y[i])return x[i]-y[i];return 0}
 function covers(dep,ver){
@@ -560,7 +566,7 @@ function banner(d,v){
 function size(n){return n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB'}
 function zip(v){
   const a=v.archive;if(!a||!a.url)return '';
-  return '<p class="hint2 zip"><a href="'+esc(a.url)+'" rel="nofollow noopener">Download '+esc(v.version)+'.zip</a> &middot; '+size(a.size)+'<br><span class="mono" title="sha256 of the zip">sha256 '+esc(a.sha256.slice(0,16))+'&hellip;</span></p>';
+  return '<p class="hint2 zip"><a href="'+esc(safe(a.url))+'" target="_blank" rel="nofollow noopener">Download '+esc(v.version)+'.zip</a> &middot; '+size(a.size)+'<br><span class="mono" title="sha256 of the zip">sha256 '+esc(a.sha256.slice(0,16))+'&hellip;</span></p>';
 }
 // What a project gets from the package besides its code (pacchetti.md, the three roles): the lines to write for a
 // tool and a source generator; an analyzer runs by itself when the package is a dependency of the root (analizzatori.md).
@@ -579,15 +585,15 @@ function side2(d,v){
   const all_=d.versions.reduce((a,x)=>a+(x.downloads||0),0);
   const days=Math.max(1,(Date.now()-new Date(d.versions[0].date))/864e5);
   return '<div class="box"><h2>Downloads</h2><dl><dt>All time</dt><dd class="mono">'+all_.toLocaleString('en-US')+'</dd><dt>This version</dt><dd class="mono">'+(v.downloads||0).toLocaleString('en-US')+'</dd>'+(days>=7?'<dt>Per day</dt><dd class="mono">'+Math.round(all_/days).toLocaleString('en-US')+'</dd>':'')+'</dl></div>'
-    +((CFG.registry||{}).issues?'<p class="rep"><a href="'+esc(CFG.registry.issues)+'?title='+encodeURIComponent('Report '+d.name)+'" rel="nofollow noopener">Report this package</a></p>':'');
+    +((CFG.registry||{}).issues?'<p class="rep"><a href="'+esc(safe(CFG.registry.issues))+'?title='+encodeURIComponent('Report '+d.name)+'" target="_blank" rel="nofollow noopener">Report this package</a></p>':'');
 }
 // The repository under the description, in full width: owner/name and the folder of the package, the host in the
 // title; the folder links to the code at the commit of the version.
 function repoLine(d,v){
   let host='',path=d.repository;try{const u=new URL(d.repository);host=u.host;path=u.pathname.replace(/^\/|\.git$|\/$/g,'')}catch(e){}
-  const dir=d.directory?' <span class="sep">/</span> '+(v.readme_page?'<a href="'+esc(v.readme_page)+'" rel="nofollow noopener">'+esc(d.directory)+'</a>':esc(d.directory)):'';
-  const links=[['homepage','Homepage'],['documentation','Documentation'],['issues','Issues']].filter(([k])=>d[k]).map(([k,t])=>' <span class="sep">&middot;</span> <a href="'+esc(d[k])+'" rel="nofollow noopener">'+t+'</a>').join('');
-  return '<p class="repo">'+(host==='github.com'?IC.git:IC.repo)+'<a href="'+esc(d.repository)+'" title="'+esc(d.repository)+'" rel="nofollow noopener">'+esc(path)+'</a>'+dir+links+'</p>';
+  const dir=d.directory?' <span class="sep">/</span> '+(v.readme_page?'<a href="'+esc(safe(v.readme_page))+'" target="_blank" rel="nofollow noopener">'+esc(d.directory)+'</a>':esc(d.directory)):'';
+  const links=[['homepage','Homepage'],['documentation','Documentation'],['issues','Issues']].filter(([k])=>d[k]).map(([k,t])=>' <span class="sep">&middot;</span> <a href="'+esc(safe(d[k]))+'" target="_blank" rel="nofollow noopener">'+t+'</a>').join('');
+  return '<p class="repo">'+(host==='github.com'?IC.git:IC.repo)+'<a href="'+esc(safe(d.repository))+'" title="'+esc(d.repository)+'" target="_blank" rel="nofollow noopener">'+esc(path)+'</a>'+dir+links+'</p>';
 }
 async function renderPkg(p,tab,vid){
   document.title=p.name+' &middot; '+TITLE;
@@ -604,9 +610,9 @@ async function renderPkg(p,tab,vid){
   head.querySelectorAll('[data-t]').forEach(b=>b.addEventListener('click',()=>renderPkg(p,b.dataset.t,vid)));
   head.querySelectorAll('[data-k]').forEach(b=>b.addEventListener('click',()=>{query=b.dataset.k;location.hash='home'}));
   let body;
-  if(tab==='readme')body='<article class="readme" id="readme"><p class="empty">Loading the README of '+esc(cur.version)+'&hellip;</p></article>'+(cur.readme_page?'<p class="src"><a href="'+esc(cur.readme_page)+'" rel="nofollow noopener">README at '+esc(cur.version)+' in the repository</a></p>':'')+'<section class="dl" id="dlchart"></section>';
+  if(tab==='readme')body='<article class="readme" id="readme"><p class="empty">Loading the README of '+esc(cur.version)+'&hellip;</p></article>'+(cur.readme_page?'<p class="src"><a href="'+esc(safe(cur.readme_page))+'" target="_blank" rel="nofollow noopener">README at '+esc(cur.version)+' in the repository</a></p>':'')+'<section class="dl" id="dlchart"></section>';
   else if(tab==='versions'){const ny=vs.filter(v=>v.yanked).length;
-    body=(ny?'<label class="filt"><input type="checkbox" id="showy"> Show yanked versions ('+ny+')</label>':'')+'<div class="scroll"><table class="tbl" id="vt"><thead><tr><th>Version</th><th>Date</th><th class="r">Downloads</th><th class="r">Maola</th><th class="r">Check</th><th class="r">Zip</th></tr></thead><tbody>'+vs.map(v=>'<tr class="'+(v.yanked?'yank':'')+(v===cur?' curv':'')+'"><td class="mono"><a href="#'+idOf(p.name)+(v===latest?'':'--'+vidOf(v.version))+'" title="tag '+esc(v.tag)+'">'+esc(v.version)+'</a>'+(v===cur?' <span class="tag shown">shown</span>':'')+(v===latest?' <span class="tag latest">latest</span>':'')+(v.yanked?' <span class="tag no">yanked</span>':'')+(covers(d.deprecated,v.version)?' <span class="tag warn" title="'+esc(d.deprecated.message)+'">deprecated</span>':'')+'</td><td style="white-space:nowrap">'+esc(fmtDate(v.date))+'</td><td class="r mono">'+(v.downloads||0).toLocaleString('en-US')+'</td><td class="r mono">&ge; '+esc(v.maola_version)+'</td><td class="r '+(v.check==='passed'?'ok':'no')+'">'+(v.check==='passed'?'passed':'failed')+'</td><td class="r">'+(v.archive&&v.archive.url?'<a href="'+esc(v.archive.url)+'" rel="nofollow noopener" title="'+esc(v.version)+'.zip">'+size(v.archive.size)+'</a>':'-')+'</td></tr>').join('')+'</tbody></table></div>';}
+    body=(ny?'<label class="filt"><input type="checkbox" id="showy"> Show yanked versions ('+ny+')</label>':'')+'<div class="scroll"><table class="tbl" id="vt"><thead><tr><th>Version</th><th>Date</th><th class="r">Downloads</th><th class="r">Maola</th><th class="r">Check</th><th class="r">Zip</th></tr></thead><tbody>'+vs.map(v=>'<tr class="'+(v.yanked?'yank':'')+(v===cur?' curv':'')+'"><td class="mono"><a href="#'+idOf(p.name)+(v===latest?'':'--'+vidOf(v.version))+'" title="tag '+esc(v.tag)+'">'+esc(v.version)+'</a>'+(v===cur?' <span class="tag shown">shown</span>':'')+(v===latest?' <span class="tag latest">latest</span>':'')+(v.yanked?' <span class="tag no">yanked</span>':'')+(covers(d.deprecated,v.version)?' <span class="tag warn" title="'+esc(d.deprecated.message)+'">deprecated</span>':'')+'</td><td style="white-space:nowrap">'+esc(fmtDate(v.date))+'</td><td class="r mono">'+(v.downloads||0).toLocaleString('en-US')+'</td><td class="r mono">&ge; '+esc(v.maola_version)+'</td><td class="r '+(v.check==='passed'?'ok':'no')+'">'+(v.check==='passed'?'passed':'failed')+'</td><td class="r">'+(v.archive&&v.archive.url?'<a href="'+esc(safe(v.archive.url))+'" target="_blank" rel="nofollow noopener" title="'+esc(v.version)+'.zip">'+size(v.archive.size)+'</a>':'-')+'</td></tr>').join('')+'</tbody></table></div>';}
   else if(tab==='deps')body=(d.dependencies.length?'<h2>Packages</h2><ul class="list">'+d.dependencies.map(x=>{const t=all.find(a=>a.name===x.name);return '<li><a href="#'+idOf(x.name)+'"><span class="pn">'+nameHtml(x.name)+'</span><span class="pv">&ge; '+esc(x.req)+'</span>'+(t?'<span class="pd">'+esc(t.description)+'</span>':'')+'</a></li>'}).join('')+'</ul>':'<p class="empty">No dependencies on other packages.</p>')+((d.dev_dependencies||[]).length?'<h2 style="margin-top:28px">Development</h2><p class="hint2">Only for the tests and the dev-tools of the package: they never reach your project.</p><ul class="list">'+d.dev_dependencies.map(x=>{const t=all.find(a=>a.name===x.name);return '<li><a href="#'+idOf(x.name)+'"><span class="pn">'+nameHtml(x.name)+'</span><span class="pv">'+(x.req?'&ge; '+esc(x.req):'')+'</span>'+(t?'<span class="pd">'+esc(t.description)+'</span>':'')+'</a></li>'}).join('')+'</ul>':'')+(d.c_dependencies.length?'<h2 style="margin-top:28px">C libraries</h2><div class="scroll"><table class="tbl"><thead><tr><th>Library</th><th>Version</th><th>License</th></tr></thead><tbody>'+d.c_dependencies.map(c=>'<tr><td class="mono">'+esc(c.name)+'</td><td class="mono">'+esc(c.version)+'</td><td>'+esc(c.license)+'</td></tr>').join('')+'</tbody></table></div>':'');
   else body=d.used_by.length?'<ul class="list">'+d.used_by.map(n=>all.find(a=>a.name===n)).filter(Boolean).sort((a,b)=>b.downloads-a.downloads).map(row).join('')+'</ul>':'<p class="empty">No package in the registry uses it yet.</p>';
   const cmd='maola deps add '+d.name+(cur===latest?'':' --version '+cur.version),line='"'+d.name+'" = "'+cur.version+'"';
