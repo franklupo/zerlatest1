@@ -29,6 +29,9 @@ maola deps add maola/pkg/cli          the site
 
 ## Set up a registry
 
+The whole guide, host by host (the token of the bot and its permissions, the runner, Pages), is
+[docs/setup.md](docs/setup.md). In short:
+
 1. **Make the repository** from this one (a template, or a clone pushed to your host), in an organization or account
    of yours.
 2. **Write `zerla.toml`** from `zerla.toml.example`:

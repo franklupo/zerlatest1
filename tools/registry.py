@@ -546,6 +546,7 @@ def issue():
         index()
         lines = [f"published {p}" for p in published] + [f"refused {r}" for r in refused]
         comment(number, "\n".join(lines) or f"{name}: no new tag", close=not refused)
+        close_published(published)  # the other open requests of the package, refused before
     except Refused as reason:
         comment(number, f"error: {reason}", close=False)
         sys.exit(1)
