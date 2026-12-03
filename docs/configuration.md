@@ -39,6 +39,8 @@ All optional: without it the page shows the name and the zerla basket.
 | `title` | `name` | the title of the browser tab |
 | `tagline` | `""` | the line after the name in the header |
 | `heading` | `"Maola packages"` | the title of the home page; the word "Maola" in it gets the strawberry |
+| `description` | `""` | a paragraph under the heading of the home page |
+| `owner` | none | `{ name, url }`: who runs the registry, in the footer with a link to its site |
 | `accent` | the zerla red | the color of buttons and links, `"#0b6bcb"` |
 | `logo` | the zerla basket | a file of this repository, `"assets/acme.svg"`, copied to `pages` |
 | `banner` | `""` | a line above the header, for a notice: plain text, no HTML; a reader closes it with its button, and it comes back when the text changes |
@@ -63,6 +65,8 @@ max_size_mb = 20
 title = "Acme, Maola packages"
 tagline = "what Acme builds with Maola"
 heading = "The Maola packages of Acme"
+description = "Every library Acme builds with Maola. A new name: ask IT."
+owner = { name = "Acme Srl", url = "https://acme.example" }
 accent = "#0b6bcb"
 logo = "assets/acme.svg"
 banner = "The registry moves to packages.acme.example on 1 March"

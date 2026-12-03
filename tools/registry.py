@@ -458,7 +458,9 @@ def site_config(site):
     return {"title": config.get("title", ""), "tagline": config.get("tagline", ""), "heading": config.get("heading", ""),
             "accent": config.get("accent", ""), "logo": logo,
             "banner": config.get("banner", ""), "banner_link": config.get("banner_link", ""),
-            "links": [{"text": l.get("text", ""), "url": l.get("url", "")} for l in config.get("links", [])]}
+            "links": [{"text": l.get("text", ""), "url": l.get("url", "")} for l in config.get("links", [])],
+            "description": config.get("description", ""),
+            "owner": {"name": config.get("owner", {}).get("name", ""), "url": config.get("owner", {}).get("url", "")}}
 
 
 def index():
