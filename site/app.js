@@ -57,10 +57,22 @@ const loadJs=u=>new Promise(res=>{const t=document.createElement('script');t.src
 const mdReady=Promise.all([loadJs('vendor/marked.min.js'),loadJs('vendor/purify.min.js')]).then(([a,b])=>a&&b&&window.marked&&window.DOMPurify?{marked:window.marked,purify:window.DOMPurify}:null);
 function renderReadme(text,v,lib){
   if(!lib)return md(text);
-  const html=lib.purify.sanitize(lib.marked.parse(text,{gfm:true}),{USE_PROFILES:{html:true},SANITIZE_NAMED_PROPS:true,FORBID_TAGS:['style','form','button','textarea','select'],FORBID_ATTR:['style']});
-  const box=document.createElement('div');box.innerHTML=html;
+  const html=lib.purify.sanitize(lib.marked.parse(text,{gfm:true}),{USE_PROFILES:{html:true},SANITIZE_NAMED_PROPS:true,FORBID_TAGS:['style','form','button','textarea','select','input'],FORBID_ATTR:['style','background','poster']});
+  // An inert document: an <img> parsed here asks for nothing until the page keeps it.
+  const box=document.implementation.createHTMLDocument('').body;box.innerHTML=html;
   const raw=(v.readme_raw||v.readme_url)?new URL(here(v.readme_raw||v.readme_url),location.href):null,page=v.readme_page?new URL(v.readme_page,location.href):null;
-  box.querySelectorAll('img[src]').forEach(i=>{if(raw)i.src=new URL(i.getAttribute('src'),raw).href;i.loading='lazy'});
+  // An image shows only from this site, the host of the repository of the package or the host of the registry: one
+  // from any other host would tell it who opens the page. The others become a link the reader may open.
+  const own=new Set([location.origin]);
+  [v.readme_raw,(CFG.registry||{}).repository].forEach(u=>{try{if(u)own.add(new URL(u,location.href).origin)}catch(e){}});
+  box.querySelectorAll('picture source').forEach(s=>s.remove());
+  box.querySelectorAll('img').forEach(i=>{
+    const src=i.getAttribute('src')||'';let u=null;try{u=new URL(src,raw||location.href)}catch(e){}
+    i.removeAttribute('srcset');
+    if(u&&(own.has(u.origin)||u.protocol==='data:')){i.src=u.href;i.loading='lazy';return}
+    const a=box.ownerDocument.createElement('a');a.href=u&&/^https?:$/.test(u.protocol)?u.href:'#';a.textContent='image: '+(u?u.href:src);
+    i.replaceWith(a);
+  });
   box.querySelectorAll('a[href]').forEach(a=>{const h=a.getAttribute('href');if(h.startsWith('#'))return;a.target='_blank';
     if(page&&!/^[a-z][a-z0-9+.-]*:/i.test(h))a.href=new URL(h,page).href;a.rel='nofollow noopener'});
   box.querySelectorAll('pre code').forEach(c=>{const m=/language-([\w+-]+)/.exec(c.className||'');c.classList.add('hljs');c.innerHTML=code(c.textContent,m?m[1]:'')});

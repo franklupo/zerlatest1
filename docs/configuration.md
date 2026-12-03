@@ -30,6 +30,9 @@ in one of three ways, the first that applies:
 2. `https://<domain>/.well-known/maola` lists a prefix of the repository, one per line (`forge.acme.example/acme/`);
 3. the TXT record `_maola.<domain>` holds a prefix of the repository.
 
+The second and the third read the internet only: a domain inside a network (`.internal`, `.local`, `.localhost`,
+`.lan`, `.home.arpa`) or with an address that is not public is proven only by the first.
+
 A company registry writes its own domains here, and nobody else takes them:
 
 ```toml

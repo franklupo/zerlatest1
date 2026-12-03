@@ -118,8 +118,9 @@ The bot writes the index and the site to the branch `pages` on the first run. Se
 - **Codeberg**: Codeberg Pages serves the branch `pages`: `https://<organization>.codeberg.page/<repository>/`.
 - **Forgejo and Gitea**: they have no Pages. Put a static server in front of the raw files of the branch: it must set
   the type from the extension (the raw files come as `text/plain` with `nosniff`) and allow other origins. It also
-  sends a Content-Security-Policy: the page runs only the scripts of the site (`app.js` and `vendor/`), and a
-  README shows images only from `https`. The proxy of the READMEs passes no cookie and no login of the reader:
+  sends a Content-Security-Policy: the page runs only the scripts of the site (`app.js` and `vendor/`), and shows
+  images only from the site and from the hosts of `img-src`. The proxy of the READMEs passes no cookie and no login
+  of the reader:
 
   ```nginx
   map $uri $page_type {
@@ -165,12 +166,16 @@ The bot writes the index and the site to the branch `pages` on the first run. Se
           add_header X-Content-Type-Options nosniff always;
           add_header Access-Control-Allow-Origin * always;
           # The page runs only the scripts and fonts of the site, and no other site frames it.
-          add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'" always;
+          add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://forge.example.org; connect-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'" always;
           add_header Referrer-Policy no-referrer always;
       }
   }
   ```
 
+  `img-src` lists the host of the registry and the hosts of the repositories of the packages: on Forgejo and Gitea
+  they are the same host, `https://forge.example.org` above; on GitHub, `https://raw.githubusercontent.com
+  https://avatars.githubusercontent.com`. An image of a README from any other host would tell that host who opens the
+  page: the page shows it as a link, `image: <address>`, and the policy blocks it if it gets through.
 ## 6. Point `maola` at it
 
 In the `config.toml` of each user (or of the machines of the company), the owners whose names come from this registry:

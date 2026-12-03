@@ -56,6 +56,9 @@ UNPACKED_RATIO = 10
 # refusal: a broken repository does not fail every round forever. A failure of the host or of the registry (the API,
 # an upload, the archive) counts no try: it is never the author's, and every round tries it again.
 MAX_TRIES = 3
+# The open requests (register, version) of one user: one more is closed with its reason, so a handful of issues does
+# not hold the runner.
+MAX_OPEN_REQUESTS = 5
 # The avatar of an owner, cached on pages, is asked again after this many days.
 OWNER_DAYS = 7
 # A repository of a package is a repository of this host: the token of the bot goes only there, and the host says who
@@ -116,17 +119,9 @@ class SameHost(urllib.request.HTTPRedirectHandler):
         return new
 
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    # A domain lists its prefixes at its own address: a redirect is an answer of 3xx, not another place to read.
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
 OPENER = urllib.request.build_opener(SameHost)
 # A read without the token, anywhere: the DNS, a README.
 PLAIN = urllib.request.build_opener()
-# The proof of a domain: without the token, and no redirect.
-PROOF = urllib.request.build_opener(NoRedirect)
 
 
 class TooBig(Exception):
@@ -1569,17 +1564,23 @@ def prove(name, repository):
         if account in (t.lower() for t in trusted):
             return
         raise Refused(f"{domain} belongs to {', '.join(trusted)} in this registry, not to {account}")
+    # A domain of [owners] may be inside a network: a company writes its own. Any other is read from the internet only.
+    if ("." + domain).endswith(INSIDE):
+        raise Refused(f"{domain} is a name inside a network ({', '.join(INSIDE)}): the bot reads it only when "
+                      f"[owners] of zerla.toml lists it")
+    address = public_address(domain)
     listed = []
     try:
-        listed += fetch(f"https://{domain}/.well-known/maola", PROOF_MAX, PROOF).decode(errors="replace").splitlines()
+        if address:
+            listed += well_known(domain, address).decode(errors="replace").splitlines()
     except TooBig:
         raise Refused(f"https://{domain}/.well-known/maola is over 64 KB: it lists prefixes, one per line")
     except Exception:
         pass
     try:
-        request = urllib.request.Request(f"https://cloudflare-dns.com/dns-query?name=_maola.{domain}&type=TXT",
-                                         headers={"Accept": "application/dns-json"})
-        for answer in json.loads(fetch(request, PROOF_MAX, PLAIN)).get("Answer", []):
+        query = urllib.request.Request(f"https://cloudflare-dns.com/dns-query?name=_maola.{domain}&type=TXT",
+                                       headers={"Accept": "application/dns-json"})
+        for answer in json.loads(fetch(query, PROOF_MAX, PLAIN)).get("Answer", []):
             listed += re.findall(r'"([^"]*)"', answer.get("data", ""))
     except Exception:
         pass
@@ -1587,6 +1588,58 @@ def prove(name, repository):
     if not any(bare.startswith(p if p.endswith("/") else p + "/") for p in prefixes):
         raise Refused(f"{domain} does not list {repository}: write its prefix in https://{domain}/.well-known/maola "
                       f"or in the TXT record _maola.{domain}")
+
+
+# The suffixes of names that lead inside a network, never to a site of the internet.
+INSIDE = (".internal", ".local", ".localhost", ".lan", ".home.arpa")
+
+
+def public_address(domain):
+    # The address the bot connects to for the domain, or None when it has none (a TXT record still proves it). Every
+    # address of the domain is of the public internet, or the name is refused: a register issue never makes the bot
+    # read a machine inside the network of its runner (a metadata service, a router).
+    try:
+        found = in_time(lambda: socket.getaddrinfo(domain, 443, type=socket.SOCK_STREAM))
+    except OSError:
+        return None
+    addresses = []
+    for *_, sockaddr in found:
+        ip = ipaddress.ip_address(sockaddr[0].split("%")[0])
+        if ip.version == 6 and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        if not ip.is_global or ip.is_multicast:
+            raise Refused(f"{domain} has the address {ip}, not of the public internet: the bot reads only public "
+                          f"addresses")
+        addresses.append(ip)
+    addresses.sort(key=lambda ip: ip.version)  # IPv4 first: a runner may have no IPv6
+    return str(addresses[0]) if addresses else None
+
+
+class Pinned(http.client.HTTPSConnection):
+    # HTTPS to an address checked before: the name goes only to the certificate check and the Host header, so a DNS
+    # that answers with another address the second time (rebinding) is never asked again.
+    def __init__(self, domain, address):
+        self.tls = ssl.create_default_context()
+        super().__init__(domain, 443, timeout=TIMEOUT, context=self.tls)
+        self.address = address
+
+    def connect(self):
+        sock = socket.create_connection((self.address, 443), self.timeout)
+        self.sock = self.tls.wrap_socket(sock, server_hostname=self.host)
+
+
+def well_known(domain, address):
+    # https://<domain>/.well-known/maola, from the address checked. No redirect is followed: a domain lists its
+    # prefixes at its own address.
+    def work():
+        connection = Pinned(domain, address)
+        try:
+            connection.request("GET", "/.well-known/maola")
+            response = connection.getresponse()
+            return read_capped(response, PROOF_MAX) if response.status == 200 else b""
+        finally:
+            connection.close()
+    return in_time(work)
 
 
 WRITE = ("write", "admin", "owner")
@@ -1712,6 +1765,14 @@ def answer(number, name, result):
 
 def issue():
     number = os.environ["ISSUE_NUMBER"]
+    try:
+        request(number)
+    finally:
+        # On every path, also a refusal or a failure: the site this run may owe to a run before it.
+        refresh_pages(number)
+
+
+def request(number):
     # A request already answered (closed by the run of another request that published its package) has nothing
     # left to say: its own run ends quietly.
     found = api("GET", f"/repos/{ORG}/{REGISTRY}/issues/{number}")
@@ -1722,6 +1783,10 @@ def issue():
     fields = dict(line.split(":", 1) for line in os.environ.get("ISSUE_BODY", "").splitlines() if ":" in line)
     fields = {k.strip(): v.strip() for k, v in fields.items()}
     user = os.environ["ISSUE_USER"]
+    if title[:1] in (["register"], ["version"]) and len(open_requests(user)) > MAX_OPEN_REQUESTS:
+        comment(number, f"error: too many open requests: {user} has more than {MAX_OPEN_REQUESTS} open. Close the "
+                        f"ones you no longer need, then open this one again", close=True)
+        return
     try:
         if len(title) != 2 or title[0] not in ("register", "version"):
             raise Refused("the title is `register <name>` or `version <name>`")
@@ -1737,10 +1802,6 @@ def issue():
         result = scan(name)
         published = result["published"]
         commit_main(f"Versions of {name}: " + ", ".join(published) if published else f"Nothing new for {name}")
-        # The pages change only with a new version: a request that publishes nothing costs no index, so a flood of
-        # issues does not rebuild the site and ask the host for every package each time.
-        if published or result["others"]:
-            index()
         answer(number, name, result)
         # The other open requests of the package, refused before, and of the packages that waited for it.
         close_published(published + result["others"], skip=number)
@@ -1751,6 +1812,24 @@ def issue():
         # Not a refusal: the request stays open, and the maintainers read the log of the job.
         comment(number, f"error: the bot failed, the maintainers see it: {failure(error)}", close=False)
         raise
+
+
+def refresh_pages(number):
+    # A request writes the site only when main has changed since pages was written, and no newer request is still to
+    # run: that one writes it at its end, so a burst of issues writes the site once, not once each. A request whose
+    # run never ends leaves it to the round, every 30 minutes.
+    try:
+        waiting = [i["number"] for i in open_requests() if int(i["number"]) > int(number) and not i.get("comments")]
+        if waiting:
+            print(f"the site is written by the run of the newer request {waiting[0]}")
+            return
+        git("fetch", "-q", "origin", "main")
+        git("reset", "-q", "--hard", "origin/main")
+        pages = api("GET", f"/repos/{ORG}/{REGISTRY}/branches/pages") or {}
+        if built_from((pages.get("commit") or {}).get("message")) != git("rev-parse", "HEAD"):
+            index()
+    except Exception as error:
+        ERRORS.append(f"the site is not written: {failure(error)}")
 
 
 def finish():

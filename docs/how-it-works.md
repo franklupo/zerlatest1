@@ -32,7 +32,7 @@ and the repository from the workflow (`github.server_url`, `github.repository`),
 
 | Workflow | When | What |
 |---|---|---|
-| `request.yml` | an issue is opened | `register <name>` or `version <name>`: publishes, answers on the issue what this run decided, closes it unless it refused or failed something new |
+| `request.yml` | an issue is opened | `register <name>` or `version <name>`: publishes, answers on the issue what this run decided, closes it unless it refused or failed something new; then the site, when `main` changed and no newer request waits to run |
 | `scan.yml` | every 30 minutes, a push that changes `zerla.toml`, `archives.toml`, `site/`, `tools/` or `policies/`, or by hand | the round of the tags: every new tag of a registered package becomes a version, at most 10 a package a round, one commit a package; then the site again |
 | `stats.yml` | every night at 02:17 UTC, or by hand | the downloads of the day on the branch `stats`, then the index |
 
@@ -92,7 +92,17 @@ fetch, the tag, its files) 3 times at the same commit becomes a refusal; a failu
 (the API, an upload, a full archive) never does, and waits for the next round.
 
 A tag moved after its version was published is ignored, since a version never changes; the answer of a request says
-so. Two versions that differ only in case, or in `.` and `-` (`1.0.0-RC1` and `1.0.0-rc1`), are one version on the
+so.
+
+A request writes the site only when `main` changed since `pages` was written, and no newer request is still to run:
+that one writes it at its end, so a burst of issues writes the site once. The round writes it every 30 minutes in any
+case. A user with more than 5 open requests (`register` and `version`) gets the next one closed: close the ones no
+longer needed, then open it again.
+
+A name under a domain is proven from the internet only: a domain ending in `.internal`, `.local`, `.localhost`,
+`.lan` or `.home.arpa`, or with an address that is not public (private, loopback, link-local), is refused, unless
+`[owners]` of `zerla.toml` lists it. The bot connects to the address it checked, and follows no redirect of
+`/.well-known/maola`. Two versions that differ only in case, or in `.` and `-` (`1.0.0-RC1` and `1.0.0-rc1`), are one version on the
 page: the second is refused.
 
 | A tag | Is |
