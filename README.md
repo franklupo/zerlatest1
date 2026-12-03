@@ -1,3 +1,9 @@
+<p align="center">
+  <img src="site/logo.svg" alt="zerla" height="110">
+  &nbsp;&nbsp;
+  <img src="docs/maola.svg" alt="Maola" height="90">
+</p>
+
 # zerla
 
 **zerla** is a package registry for [Maola](https://github.com/maola-lang/maola) with no server and no database: a git

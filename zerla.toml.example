@@ -22,3 +22,4 @@ accent = ""                             # the color of buttons and links, "#D726
 logo = ""                               # a file of this repository, "assets/logo.svg"; default the zerla basket
 banner = ""                             # a line above the header, plain text: a notice; "" for none
 banner_link = ""                        # where the line leads, optional
+links = []                              # links in the header: [{ text = "Intranet", url = "https://intranet.example" }]

@@ -457,7 +457,8 @@ def site_config(site):
         shutil.copyfile(os.path.join(ROOT, config["logo"]), os.path.join(site, logo))
     return {"title": config.get("title", ""), "tagline": config.get("tagline", ""), "heading": config.get("heading", ""),
             "accent": config.get("accent", ""), "logo": logo,
-            "banner": config.get("banner", ""), "banner_link": config.get("banner_link", "")}
+            "banner": config.get("banner", ""), "banner_link": config.get("banner_link", ""),
+            "links": [{"text": l.get("text", ""), "url": l.get("url", "")} for l in config.get("links", [])]}
 
 
 def index():

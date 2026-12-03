@@ -43,6 +43,7 @@ All optional: without it the page shows the name and the zerla basket.
 | `logo` | the zerla basket | a file of this repository, `"assets/acme.svg"`, copied to `pages` |
 | `banner` | `""` | a line above the header, for a notice: plain text, no HTML; a reader closes it with ×, and it comes back when the text changes |
 | `banner_link` | `""` | where the banner leads, optional |
+| `links` | `[]` | links in the header, before Publish, `{ text, url }` each: the intranet, the support of a company |
 
 The links to the registry (the icon in the header, "Report this package", the Publish page) need no key: the bot
 writes them from where the registry runs, and the icon is GitHub's only on GitHub.
@@ -66,4 +67,8 @@ accent = "#0b6bcb"
 logo = "assets/acme.svg"
 banner = "The registry moves to packages.acme.example on 1 March"
 banner_link = "https://acme.example/news/registry"
+links = [
+    { text = "Intranet", url = "https://intranet.acme.example" },
+    { text = "Support", url = "https://intranet.acme.example/it/support" },
+]
 ```
