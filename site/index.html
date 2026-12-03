@@ -257,6 +257,9 @@ footer{border-top:1px solid var(--line);padding:40px 0 48px;color:var(--mute);fo
 <script>
 {
 const safe=s=>/^https?:\/\//i.test(String(s??''))?String(s):'#';
+// An address on this site (the base of index in config.json) is read from where the page is open: a mirror, a tunnel
+// or another domain serve the same files.
+const here=u=>{const i=(CFG&&CFG.index)||'',b=i.endsWith('index/')?i.slice(0,-6):'';return b&&u&&u.startsWith(b)?u.slice(b.length):u};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const idOf=n=>'p-'+n.toLowerCase().replace(/[^a-z0-9]+/g,'-');
 const vidOf=v=>v.toLowerCase().replace(/[^a-z0-9]+/g,'-');
@@ -308,7 +311,7 @@ function renderReadme(text,v,lib){
   if(!lib)return md(text);
   const html=lib.purify.sanitize(lib.marked.parse(text,{gfm:true}),{USE_PROFILES:{html:true},FORBID_TAGS:['style','form','button','textarea','select'],FORBID_ATTR:['style']});
   const box=document.createElement('div');box.innerHTML=html;
-  const raw=(v.readme_raw||v.readme_url)?new URL(v.readme_raw||v.readme_url,location.href):null,page=v.readme_page?new URL(v.readme_page,location.href):null;
+  const raw=(v.readme_raw||v.readme_url)?new URL(here(v.readme_raw||v.readme_url),location.href):null,page=v.readme_page?new URL(v.readme_page,location.href):null;
   box.querySelectorAll('img[src]').forEach(i=>{if(raw)i.src=new URL(i.getAttribute('src'),raw).href;i.loading='lazy'});
   box.querySelectorAll('a[href]').forEach(a=>{const h=a.getAttribute('href');if(h.startsWith('#'))return;a.target='_blank';
     if(page&&!/^[a-z][a-z0-9+.-]*:/i.test(h))a.href=new URL(h,page).href;a.rel='nofollow noopener'});
@@ -345,7 +348,7 @@ function md(src){
 // The README is never copied into the index: readme_url points to the file at the commit of the version.
 async function showReadme(d,v){
   let text=null;
-  if(v.readme_url){try{const r=await fetch(v.readme_url);if(r.ok)text=await r.text()}catch(e){}}
+  if(v.readme_url){try{const r=await fetch(here(v.readme_url));if(r.ok)text=await r.text()}catch(e){}}
   const a=document.getElementById('readme');if(!a)return;
   if(text===null){a.innerHTML=v.readme_url?'<p class="empty">The README cannot be read now: open it in the repository with the link below.</p>':'<p class="empty">The package has no README.</p>';return}
   const [h,lib]=await Promise.all([hljsReady,mdReady]);HL=h;
