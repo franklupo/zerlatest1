@@ -449,6 +449,13 @@ def stats():
         git("push", "-q", authed(f"{FORGE}/{ORG}/{REGISTRY}.git"), "stats", cwd=work)
 
 
+def zerla_version():
+    # The version of zerla this registry runs: the newest section of CHANGELOG.md, shown in the footer of the site.
+    path = os.path.join(ROOT, "CHANGELOG.md")
+    found = re.search(r"^## v(\d+\.\d+\.\d+)", open(path, encoding="utf-8").read(), re.M) if os.path.exists(path) else None
+    return found[1] if found else ""
+
+
 def site_config(site):
     # [site] of zerla.toml: every key optional. The logo is a file of the registry, copied to pages as brand.<ext>.
     config = CONFIG.get("site", {})
@@ -562,7 +569,7 @@ def index():
                    # For the site: where the registry lives, and [site] of zerla.toml.
                    "registry": {"repository": f"{FORGE}/{ORG}/{REGISTRY}", "path": f"{ORG}/{REGISTRY}",
                                 "issues": f"{FORGE}/{ORG}/{REGISTRY}/issues/new"},
-                   "site": site_config(site)}, f, indent=1)
+                   "site": site_config(site), "zerla": zerla_version()}, f, indent=1)
     with open(os.path.join(site, "search.json"), "w", newline="\n") as f:
         json.dump({"format": 1, "packages": search}, f, indent=1)
     # The page of zerla, from site/ of the registry: it reads only the JSON written here.
