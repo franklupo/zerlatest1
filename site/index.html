@@ -468,6 +468,7 @@ const IC={
   license:I('<path d="M12 3v18M7 21h10M4 7h16M6 7l-3 7a3.5 3.5 0 0 0 6 0zM18 7l-3 7a3.5 3.5 0 0 0 6 0z"/>'),
   tag:I('<path d="M3 12V4h8l9.5 9.5-8 8z"/><circle cx="7.5" cy="8.5" r="1.4"/>'),
   commit:I('<circle cx="12" cy="12" r="3.5"/><path d="M3 12h5.5M15.5 12H21"/>'),
+  target:I('<rect x="6" y="6" width="12" height="12" rx="1.5"/><path d="M9 6V3M15 6V3M9 21v-3M15 21v-3M6 9H3M6 15H3M21 9h-3M21 15h-3"/>'),
   hash:I('<path d="M9 3 7 21M17 3l-2 18M4 8.5h17M3 15.5h17"/>'),
   git:'<svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>',
   repo:I('<path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5zM5 19.5A1.5 1.5 0 0 0 6.5 21H19"/>'),
@@ -481,6 +482,7 @@ function meta(d,v){
     +r(IC.date,esc(ago(v.date)),fmtDate(v.date))
     +r(IC.maola,'Maola ≥ '+esc(v.maola_version),'The oldest Maola that builds this version')
     +r(IC.license,esc(d.license).replace(/ (OR|AND) /g,' <small>$1</small> '),'License')
+    +r(IC.target,(v.targets||[]).length?esc(v.targets.join(', ')):'All targets','[build] targets of its maola.toml; every target of maola targets when it names none')
     +r(IC.tag,'<span class="mono">'+esc(v.tag)+'</span>','Git tag')
     +r(IC.commit,'<span class="mono">'+esc(v.commit.slice(0,12))+'</span>','Commit '+v.commit)
     +r(IC.hash,'<span class="mono">'+esc(v.hash.slice(0,19))+'…</span>',v.hash)
@@ -515,15 +517,7 @@ function zip(v){
 function side2(d,v){
   const all_=d.versions.reduce((a,x)=>a+(x.downloads||0),0);
   const days=Math.max(1,(Date.now()-new Date(d.versions[0].date))/864e5);
-  const flag=(ok,t,h)=>'<li class="'+(ok?'ok':'no')+'" title="'+esc(h)+'">'+(ok?'✓':'✕')+' <span>'+esc(t)+'</span></li>';
   return '<div class="box"><h2>Downloads</h2><dl><dt>All time</dt><dd class="mono">'+all_.toLocaleString('en-US')+'</dd><dt>This version</dt><dd class="mono">'+(v.downloads||0).toLocaleString('en-US')+'</dd>'+(days>=7?'<dt>Per day</dt><dd class="mono">'+Math.round(all_/days).toLocaleString('en-US')+'</dd>':'')+'</dl></div>'
-    // What the registry itself checked; the license is shown as the package declares it, never judged: it may change.
-    +'<div class="box"><h2>Details</h2><ul class="flags">'
-    +flag(true,'Valid maola.toml','The manifest of the tag was read by the bot.')
-    +flag(true,'Tagged version','Every version is a git tag: the same commit for everyone.')
-    +flag(!/^0\./.test(v.version),'Stable version','Version 1.0 or later: a break needs a new major line.')
-    +flag(true,(v.targets||[]).length?'Targets: '+v.targets.join(', '):'All targets','[build] targets of its maola.toml; all the targets of maola targets when it names none.')
-    +'</ul></div>'
     +'<p class="rep"><a href="https://github.com/maola-lang/zerla/issues/new?title='+encodeURIComponent('Report '+d.name)+'" rel="nofollow noopener">Report this package</a></p>';
 }
 async function renderPkg(p,tab,vid){
