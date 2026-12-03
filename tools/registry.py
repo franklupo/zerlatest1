@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Corsinvest Srl
 #
-# The bot of a zerla registry, a stand-in for `maola registry` (proposal 2026-12-03-090211 of Maola). Commands:
+# The bot of a Zerla registry, a stand-in for `maola registry` (proposal 2026-12-03-090211 of Maola). Commands:
 #   stats           the downloads of the night on the branch "stats", then the index
 #   issue           handles the issue of the event (register <name> / version <name>)
 #   scan [name]     finds the new tags of the registered packages and publishes them
-#   update          opens a pull request with the newest version of zerla
+#   update          opens a pull request with the newest version of Zerla
 #   index           writes the branch "pages": config.json, search.json, index/<name>.json
 import datetime, hashlib, io, shutil, json, os, re, subprocess, sys, tempfile, tomllib, urllib.error, urllib.parse, urllib.request, zipfile
 
@@ -397,7 +397,7 @@ def current_archive(more=0):
         return names[-1]
     name = f"{ARCHIVE_PREFIX}{int(names[-1][-3:]) + 1 if names else 1:03d}"
     api("POST", f"/orgs/{ORG}/repos", {"name": name, "auto_init": True, "default_branch": "main",
-                                       "description": "The archives of zerla: one release per package, one zip per version"})
+                                       "description": "The archives of Zerla: one release per package, one zip per version"})
     return name
 
 
@@ -722,7 +722,7 @@ def stats():
 
 
 def zerla_version():
-    # The version of zerla this registry runs: the newest section of CHANGELOG.md, shown in the footer of the site.
+    # The version of Zerla this registry runs: the newest section of CHANGELOG.md, shown in the footer of the site.
     path = os.path.join(ROOT, "CHANGELOG.md")
     found = re.search(r"^## v(\d+\.\d+\.\d+)", open(path, encoding="utf-8").read(), re.M) if os.path.exists(path) else None
     return found[1] if found else ""
@@ -876,7 +876,7 @@ def index():
         json.dump({"format": 1, "packages": search}, f, indent=1)
     with open(os.path.join(site, "owners.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(owner_cache, f, indent=1, sort_keys=True)
-    # The page of zerla, from site/ of the registry: it reads only the JSON written here.
+    # The page of Zerla, from site/ of the registry: it reads only the JSON written here.
     for file in os.listdir(os.path.join(ROOT, "site")):
         with open(os.path.join(ROOT, "site", file), "rb") as src, open(os.path.join(site, file), "wb") as dst:
             dst.write(src.read())
@@ -888,7 +888,7 @@ def index():
 
 
 def update():
-    # A new version of zerla for this registry (docs/update.md): the tags of [update] from, the newest not merged yet
+    # A new version of Zerla for this registry (docs/update.md): the tags of [update] from, the newest not merged yet
     # becomes a branch zerla-<tag> with the merge, and a pull request with what changes from CHANGELOG.md. A conflict is
     # an issue for a maintainer; the bot never merges into main by itself.
     source = CONFIG.get("update", {}).get("from", "https://github.com/maola-lang/zerla")
@@ -896,7 +896,7 @@ def update():
     tags = sorted((t[len("zerla/"):] for t in git("tag", "-l", "zerla/v*").splitlines() if SEMVER.match(t[len("zerla/v"):])),
                   key=lambda t: version_key(t[1:]))
     if not tags:
-        print(f"no version of zerla at {source}")
+        print(f"no version of Zerla at {source}")
         return
     latest = tags[-1]
 
@@ -904,14 +904,14 @@ def update():
         return subprocess.run(["git", "merge-base", "--is-ancestor", f"zerla/{tag}", "HEAD"], cwd=ROOT).returncode == 0
 
     if merged(latest):
-        print(f"zerla {latest}: up to date")
+        print(f"Zerla {latest}: up to date")
         return
     current = next((t for t in reversed(tags) if merged(t)), None)
     if current is None:
-        raise SystemExit("this registry has no version of zerla in its history: the first merge is by hand (docs/update.md)")
+        raise SystemExit("this registry has no version of Zerla in its history: the first merge is by hand (docs/update.md)")
     branch = f"zerla-{latest}"
     if any(p["head"]["ref"] == branch for p in api("GET", f"/repos/{ORG}/{REGISTRY}/pulls?state=open&limit=50") or []):
-        print(f"zerla {latest}: the pull request is already open")
+        print(f"Zerla {latest}: the pull request is already open")
         return
     bot = ["-c", "user.name=zerla-bot", "-c", "user.email=zerla-bot@localhost"]
     git("checkout", "-q", "-B", branch)
@@ -922,15 +922,15 @@ def update():
             f.write("README.md merge=ours\n")
         git("add", ".gitattributes")
         git(*bot, "commit", "-q", "-m", "Keep the README of the registry in a merge of zerla")
-    if subprocess.run(["git", *bot, "merge", "-q", "--no-edit", "-m", f"zerla {latest}", f"zerla/{latest}"],
+    if subprocess.run(["git", *bot, "merge", "-q", "--no-edit", "-m", f"Zerla {latest}", f"zerla/{latest}"],
                       cwd=ROOT, capture_output=True).returncode != 0:
         files = git("diff", "--name-only", "--diff-filter=U").splitlines()
         git("merge", "--abort")
-        title = f"zerla {latest}: the merge conflicts"
+        title = f"Zerla {latest}: the merge conflicts"
         issues = api("GET", f"/repos/{ORG}/{REGISTRY}/issues?state=open&type=issues&limit=50") or []
         if not any(i["title"] == title for i in issues):
             api("POST", f"/repos/{ORG}/{REGISTRY}/issues", {"title": title, "body":
-                f"Merging zerla {latest} conflicts in:\n\n" + "\n".join(f"- `{f}`" for f in files) +
+                f"Merging Zerla {latest} conflicts in:\n\n" + "\n".join(f"- `{f}`" for f in files) +
                 "\n\nMerge it by hand: docs/update.md."})
         print(title)
         return
@@ -942,10 +942,10 @@ def update():
         head = part.split("\n")[0].strip()
         if head.startswith("v") and SEMVER.match(head[1:]) and version_key(head[1:]) > version_key(current[1:]):
             sections.append("## " + part.strip())
-    body = (f"zerla {current} to {latest}, from {source}.\n\n" + "\n\n".join(sections) +
+    body = (f"Zerla {current} to {latest}, from {source}.\n\n" + "\n\n".join(sections) +
             "\n\nMerging it changes `tools/` and `site/`: `scan.yml` writes the site again.")
-    api("POST", f"/repos/{ORG}/{REGISTRY}/pulls", {"head": branch, "base": "main", "title": f"zerla {latest}", "body": body})
-    print(f"zerla {latest}: pull request opened")
+    api("POST", f"/repos/{ORG}/{REGISTRY}/pulls", {"head": branch, "base": "main", "title": f"Zerla {latest}", "body": body})
+    print(f"Zerla {latest}: pull request opened")
 
 
 def prove(name, repository):

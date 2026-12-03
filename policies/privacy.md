@@ -4,7 +4,7 @@
 # Privacy
 
 {{registry}} is run by {{owner}}. This page says what the registry keeps about people. It is a starting text from
-zerla: the registry edits it in `policies/privacy.md`.
+Zerla: the registry edits it in `policies/privacy.md`.
 
 ## What the registry keeps
 

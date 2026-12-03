@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Corsinvest Srl
 #
-# A new version of zerla: every Monday, or by hand, a pull request with the newest tag of [update] from of
+# A new version of Zerla: every Monday, or by hand, a pull request with the newest tag of [update] from of
 # zerla.toml (github.com/maola-lang/zerla by default) and what changes; a maintainer reads it and merges it.
 on:
   schedule:

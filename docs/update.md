@@ -3,13 +3,13 @@
 
 # Update
 
-A registry takes a new version of zerla by merging this repository. The files of zerla (`tools/`, `site/`,
+A registry takes a new version of Zerla by merging this repository. The files of Zerla (`tools/`, `site/`,
 `.github/workflows/`, `docs/`, `zerla.toml.example`) change; those of the registry (`zerla.toml`, `archives.toml`,
-`packages/`) are never in zerla, so they never conflict. `README.md` is the registry's own: `.gitattributes` keeps it
+`packages/`) are never in Zerla, so they never conflict. `README.md` is the registry's own: `.gitattributes` keeps it
 in a merge (`merge=ours`). So are the texts of `policies/` once the registry edits them: add them to `.gitattributes`
 the same way, `policies/** merge=ours`.
 
-Every version of zerla is a tag, `v0.1.0`, with what changes in `CHANGELOG.md`: read it, then take the tag.
+Every version of Zerla is a tag, `v0.1.0`, with what changes in `CHANGELOG.md`: read it, then take the tag.
 
 ## The first time
 
@@ -21,9 +21,9 @@ git add .gitattributes && git commit -m "Keep the README of the registry in a me
 ```
 
 Git reads `.gitattributes` from your side of the merge, so it has to be in your registry before the first merge;
-after that it comes with zerla too. `git config` is of the clone: every clone that merges zerla writes it once.
+after that it comes with Zerla too. `git config` is of the clone: every clone that merges Zerla writes it once.
 
-A registry made with "Use this template" of GitHub does not share the history of zerla: the first merge needs
+A registry made with "Use this template" of GitHub does not share the history of Zerla: the first merge needs
 `--allow-unrelated-histories`. A registry made from a clone does not.
 
 ```shell
@@ -33,10 +33,10 @@ git merge v0.1.0 --allow-unrelated-histories
 
 ## Every next version, by itself
 
-`update.yml` runs every Monday, or by hand: it fetches the tags of zerla, and when one is newer than what the
+`update.yml` runs every Monday, or by hand: it fetches the tags of Zerla, and when one is newer than what the
 registry has merged it opens a pull request `zerla vX.Y.Z` from a branch `zerla-vX.Y.Z`, with the sections of
 `CHANGELOG.md` that are new. A maintainer reads it and merges it; the bot never merges into `main` by itself. A merge
-that conflicts becomes an issue with the files, to merge by hand. Where zerla comes from is `[update] from` of
+that conflicts becomes an issue with the files, to merge by hand. Where Zerla comes from is `[update] from` of
 `zerla.toml`, `https://github.com/maola-lang/zerla` by default:
 
 ```toml

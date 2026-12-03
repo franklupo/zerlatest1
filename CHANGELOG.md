@@ -5,7 +5,7 @@
 
 ## v0.3.2
 
-- The footer: the registry and its description, columns of links (Packages, Registry, Policies, Project), the owner and "Powered by" on the last line; three slats in place of the fade, and strawberries that hop along them into the zerla (still with reduced motion).
+- The footer: the registry and its description, columns of links (Packages, Registry, Policies, Project), the owner and "Powered by" on the last line; three slats in place of the fade, and strawberries that hop along them into the Zerla (still with reduced motion).
 - `policies/`: security, usage and privacy, texts to start from, on the site at `#policies/<name>`. `[site] contact` and `security_contact` in `zerla.toml`. A registry that edits them adds `policies/** merge=ours` to `.gitattributes` (docs/update.md).
 - The title of the tab on the Publish page reads `Publish · <title>`, not `&middot;`.
 
@@ -42,7 +42,7 @@
 
 ## v0.2.0
 
-- `update.yml`: every Monday, or by hand, a pull request with the newest version of zerla and what changes; a conflict is an issue.
+- `update.yml`: every Monday, or by hand, a pull request with the newest version of Zerla and what changes; a conflict is an issue.
 - Every file with its license header, and `LICENSE`.
 - `[site]`: `banner`, `banner_link`, `links`, `description`, `owner`.
 - `runner/Dockerfile`: the image of the runner for Forgejo and Gitea, Alpine with bash, git and python3 (93 MB).

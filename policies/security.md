@@ -4,7 +4,7 @@
 # Security
 
 {{registry}} is run by {{owner}}. This page says how to report a security problem and what the registry does with it.
-It is a starting text from zerla: the registry edits it in `policies/security.md`.
+It is a starting text from Zerla: the registry edits it in `policies/security.md`.
 
 ## Report a problem
 

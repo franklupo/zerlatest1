@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 Corsinvest Srl -->
 
-# Set up a zerla registry
+# Set up a Zerla registry
 
 This is for whoever runs a registry: a company for its own packages, a community, or Maola itself. At the end, people
 publish with an issue and a git tag, and `maola deps add` reads your registry.

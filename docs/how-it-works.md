@@ -46,7 +46,7 @@ and the repository from the workflow (`github.server_url`, `github.repository`),
 | `archives.toml` | the archives that take nothing more |
 | `tools/registry.py` | the bot (until `maola registry` exists) |
 | `site/` | the page, which reads only the JSON of the index |
-| `policies/` | security, usage and privacy of the registry: texts of zerla to start from, the registry's own once edited |
+| `policies/` | security, usage and privacy of the registry: texts of Zerla to start from, the registry's own once edited |
 
 | Branch | What | History |
 |---|---|---|

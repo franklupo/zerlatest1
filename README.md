@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 Corsinvest Srl -->
 
-# <img src="site/logo.svg" alt="" height="44" align="top"> zerla
+# <img src="site/logo.svg" alt="" height="44" align="top"> Zerla
 
-**zerla** is a package registry for [Maola <img src="docs/maola.svg" alt="" height="18">](https://github.com/maola-lang/maola) with no server and no database: a git
+**Zerla** is a package registry for [Maola <img src="docs/maola.svg" alt="" height="18">](https://github.com/maola-lang/maola) with no server and no database: a git
 repository holds the registry, its workflows are the bot, the releases of a few more repositories hold the zips, and a
 static site shows it all. It runs on Forgejo and Gitea; GitHub comes next.
 
@@ -25,7 +25,7 @@ Then people publish with an issue and a git tag, and `maola deps add` reads your
 | [setup](docs/setup.md) | the four steps, host by host: the token and its permissions, the runner, Pages |
 | [configuration](docs/configuration.md) | every key of `zerla.toml`, its default and what it changes |
 | [how it works](docs/how-it-works.md) | the branches, the archives, the downloads, the workflows |
-| [update](docs/update.md) | taking a new version of zerla into your registry |
+| [update](docs/update.md) | taking a new version of Zerla into your registry |
 
 ## License
 

@@ -4,7 +4,7 @@
 # Usage
 
 {{registry}} is run by {{owner}} for the packages of Maola. These are the rules of the names and of what is
-published. It is a starting text from zerla: the registry edits it in `policies/usage.md`.
+published. It is a starting text from Zerla: the registry edits it in `policies/usage.md`.
 
 ## Names
 
