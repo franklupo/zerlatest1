@@ -921,10 +921,10 @@ def prove(name, repository):
         segment = name.split("/")[1]
         if segment == account:
             return
-        # A name has only a-z, 0-9 and _ after its owner: an account with "-" or "." writes "_" in their place,
-        # unless an account with that very name exists, whose name it is.
-        if segment == re.sub(r"[-.]", "_", account) and api("GET", f"/users/{segment}") is None:
-            return
+        # No mapping of "-" or ".": two accounts would share a name. Such an account proves a domain, or [owners].
+        if re.search(r"[-.]", account):
+            raise Refused(f"the account {account} has '-' or '.', which a name cannot hold: register under a domain "
+                          f"you prove, or ask the registry to list the account in [owners]")
         raise Refused(f"{name} is a name of the account {segment}, the repository is of {account}")
     trusted = CONFIG.get("owners", {}).get(domain)
     if trusted is not None:
