@@ -7,7 +7,7 @@
 #   scan [name]     finds the new tags of the registered packages and publishes them
 #   update          opens a pull request with the newest version of Zerla
 #   index           writes the branch "pages": config.json, search.json, index/<name>.json
-import datetime, hashlib, io, shutil, json, os, re, subprocess, sys, tempfile, tomllib, urllib.error, urllib.parse, urllib.request, zipfile
+import datetime, hashlib, io, shutil, json, os, re, subprocess, sys, tempfile, time, tomllib, urllib.error, urllib.parse, urllib.request, zipfile
 
 # Where the registry runs: from the workflow (github.server_url, github.repository), the same on GitHub, Forgejo
 # and Gitea; what it is: zerla.toml at the root, the only file to write after the clone.
@@ -35,8 +35,18 @@ BUILD = re.compile(r"[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*")
 # The most a README weighs to be shown on the page: a bigger one is linked in the repository.
 README_MAX = 512 * 1024
 ROOT = os.getcwd()
-# Every call to the network waits at most this long: a host that does not answer fails the step, it never hangs it.
+# A read from the network takes at most this long in all, the answer and its bytes: a host that does not answer, or
+# answers one byte at a time, fails the step, it never hangs it.
 TIMEOUT = 60
+# The most a domain lists in /.well-known/maola, or says in a TXT record: prefixes, one per line.
+PROOF_MAX = 64 * 1024
+# A read of the API of the host: lists of releases and issues, never more than this.
+API_MAX = 32 * 1024 * 1024
+# The new tags a package publishes in one round; the others wait for the next round, so one repository with a
+# thousand tags does not hold the round, nor write a thousand commits.
+MAX_NEW_TAGS = 10
+# The files of a version: more are refused, before any byte is read.
+MAX_ENTRIES = 20000
 # A git command (a fetch of a big repository, a push) waits longer, but never until the runner kills the job.
 GIT_TIMEOUT = 600
 # The files of a version, unpacked, weigh at most this many times the zip: read before git show, so a huge blob is
@@ -97,6 +107,34 @@ class SameHost(urllib.request.HTTPRedirectHandler):
 
 
 OPENER = urllib.request.build_opener(SameHost)
+# A read without the token, anywhere: a domain that proves a name, the DNS, a README.
+PLAIN = urllib.request.build_opener()
+
+
+class TooBig(Exception):
+    pass
+
+
+def fetch(request, most, opener=OPENER):
+    # The bytes of an answer: at most `most`, and TIMEOUT seconds in all, not per packet. read1 returns what has
+    # arrived, so the deadline is checked between two packets, and the socket waits only for what is left of it.
+    deadline = time.monotonic() + TIMEOUT
+    with opener.open(request, timeout=TIMEOUT) as response:
+        chunks, size = [], 0
+        while True:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TimeoutError(f"no whole answer in {TIMEOUT} seconds")
+            sock = getattr(getattr(getattr(response, "fp", None), "raw", None), "_sock", None)
+            if sock is not None:
+                sock.settimeout(left)
+            chunk = response.read1(65536)
+            if not chunk:
+                return b"".join(chunks)
+            size += len(chunk)
+            if size > most:
+                raise TooBig(f"the answer is over {most:,} bytes")
+            chunks.append(chunk)
 
 
 def forge_request(url):
@@ -111,9 +149,8 @@ def api(method, path, body=None, raw=None, content_type="application/json"):
     if data is not None:
         request.add_header("Content-Type", content_type)
     try:
-        with OPENER.open(request, timeout=TIMEOUT) as response:
-            text = response.read()
-            return json.loads(text) if text else None
+        text = fetch(request, API_MAX)
+        return json.loads(text) if text else None
     except urllib.error.HTTPError as error:
         if error.code == 404 and method == "GET":
             return None
@@ -316,7 +353,7 @@ def content_hash(files):
 
 
 def tree(checkout, commit, directory):
-    # The files of the folder at the commit, with their size: (path in the repository, path in the zip, size).
+    # The files of the folder at the commit, with their size: (blob id, path in the zip, size).
     # A submodule or a link has no content to put in a zip, and two names that differ only in case are one file on
     # Windows and macOS: they are refused, before any byte is read.
     prefix = directory.strip("/") + "/" if directory else ""
@@ -330,10 +367,12 @@ def tree(checkout, commit, directory):
             path = raw.decode("utf-8")
         except UnicodeDecodeError:
             raise Refused(f"{raw!r} is not a UTF-8 path")
-        mode, kind, _, size = meta.decode().split()
+        mode, kind, blob, size = meta.decode().split()
         inner = path[len(prefix):]
         if "_test_" in inner.split("/"):
             continue
+        if len(found) >= MAX_ENTRIES:
+            raise Refused(f"the package has more than {MAX_ENTRIES:,} files")
         if kind != "blob" or mode == "120000":
             raise Refused(f"`{path}` is a submodule or a link: a package holds only files")
         reason = bad_path(inner)
@@ -342,7 +381,20 @@ def tree(checkout, commit, directory):
         if inner.lower() in seen:
             raise Refused(f"`{inner}` and `{seen[inner.lower()]}` are the same file on Windows and macOS")
         seen[inner.lower()] = inner
-        found.append((path, inner, int(size)))
+        found.append((blob, inner, int(size)))
+    return found
+
+
+def blobs(checkout, ids):
+    # The bytes of the blobs, from one git process: a git show per file would start one process per file.
+    out = subprocess.run(["git", "cat-file", "--batch"], input="".join(i + "\n" for i in ids).encode(), cwd=checkout,
+                         check=True, capture_output=True, timeout=GIT_TIMEOUT).stdout
+    found, at = [], 0
+    for _ in ids:
+        end = out.index(b"\n", at)
+        size = int(out[at:end].split()[2])
+        found.append(out[end + 1:end + 1 + size])
+        at = end + 1 + size + 1  # the content ends with a newline of its own
     return found
 
 
@@ -351,7 +403,7 @@ def pack(checkout, commit, directory, top):
     unpacked = sum(size for _, _, size in entries)
     if unpacked > MAX_ARCHIVE * UNPACKED_RATIO:
         raise Refused(f"the files weigh {size_text(unpacked, MAX_ARCHIVE * UNPACKED_RATIO)} unpacked")
-    files = {inner: git("show", f"{commit}:{path}", cwd=checkout, binary=True) for path, inner, _ in entries}
+    files = dict(zip((inner for _, inner, _ in entries), blobs(checkout, [blob for blob, _, _ in entries])))
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
         for path in sorted(files, key=lambda p: p.encode()):
@@ -563,8 +615,7 @@ def upload(name, version, package):
             # bytes of the zip: another zlib on the runner deflates the same files to other bytes. Other files under
             # the same name are refused.
             url = f"{FORGE}/{ORG}/{archive}/releases/download/{tag}/{asset_name}"
-            with OPENER.open(forge_request(url), timeout=TIMEOUT) as response:
-                kept = response.read()
+            kept = fetch(forge_request(url), 2 * MAX_ARCHIVE)
             if zip_hash(kept) == package["_hash"]:
                 return archive, url, kept
             raise Refused(f"{name} {version} is already in the archive with other files: an archive is never written twice")
@@ -641,14 +692,6 @@ def readme_state(readme):
     return "none" if readme is None else "large" if len(readme) > README_MAX else "yes"
 
 
-def record(name, message):
-    # The commit of a refusal or a failure: if it does not reach main, the next round reads the tag again.
-    try:
-        commit_main(message)
-    except Exception as error:
-        ERRORS.append(f"{name}: {failure(error)}")
-
-
 def read_manifest(files):
     if "maola.toml" not in files:
         raise Refused("the folder of the package has no maola.toml")
@@ -705,25 +748,51 @@ def scan_package(name, only, result):
     except Exception as error:
         fail(result, f"{name}: the tags cannot be read: {failure(error)}")
         return
+    try:
+        versions, refusals, failures = versions_state(name)
+    except Exception as error:
+        # A versions.toml that cannot be read stops this package, never the round.
+        fail(result, f"{name}: versions.toml cannot be read: {failure(error)}")
+        return
+    waiting = []
     for tag, seen in sorted(tags.items()):
         version = tag[len(tag_prefix):]
         # A tag that does not start with v and a digit is not meant as a version (vendor, very-old).
         if not tag.startswith(tag_prefix) or not version[:1].isdigit():
             continue
-        try:
-            versions, refusals, failures = versions_state(name)
-        except Exception as error:
-            # A versions.toml that cannot be read stops this package, never the round.
-            fail(result, f"{name}: versions.toml cannot be read: {failure(error)}")
-            return
         if version in versions:
             # A version never changes: a tag moved after it was published is ignored, and a request says so.
             if only and versions[version].get("commit") != seen:
                 result["notes"].append(f"tag {tag} moved after {version} was published: the version stays at commit "
                                        f"{versions[version].get('commit', '')[:12]}")
-            continue
-        if not waits(tag, seen, refusals, failures, only):
-            publish(name, package, directory, tag, version, seen, result)
+        elif not waits(tag, seen, refusals, failures, only):
+            waiting.append((tag, version, seen))
+    # The lowest versions first, at most MAX_NEW_TAGS a round: the others wait for the next one.
+    waiting.sort(key=lambda entry: version_key(entry[1]))
+    mark = {key: len(lines) for key, lines in result.items()}
+    for tag, version, seen in waiting[:MAX_NEW_TAGS]:
+        publish(name, package, directory, tag, version, seen, result)
+    if len(waiting) > MAX_NEW_TAGS:
+        result["notes"].append(f"{len(waiting) - MAX_NEW_TAGS} more tags of {name} wait for the next round of the tags: "
+                               f"a round reads at most {MAX_NEW_TAGS} new tags of a package")
+    commit_package(name, result, mark)
+
+
+def commit_package(name, result, mark):
+    # One commit for what this run decided for the package, not one per tag. If it does not reach main, nothing of
+    # it is said as done: the next round reads the tags again, and takes the zips already uploaded.
+    decided = {key: result[key][mark[key]:] for key in ("published", "refused", "failed")}
+    parts = [f"{key} " + ", ".join(line[len(name) + 1:].split(":")[0] for line in lines)
+             for key, lines in decided.items() if lines]
+    if not parts:
+        return
+    try:
+        commit_main(f"Versions of {name}: " + "; ".join(parts))
+    except Exception as error:
+        for key in decided:
+            del result[key][mark[key]:]
+        NEW_READMES.pop(name, None)
+        fail(result, f"{name}: what this run decided is not on main, the next round reads it again: {failure(error)}")
 
 
 def publish(name, package, directory, tag, version, seen, result):
@@ -751,8 +820,6 @@ def publish(name, package, directory, tag, version, seen, result):
         refusals.pop(tag, None)
         failures.pop(tag, None)
         write_versions(name, versions, refusals, failures)
-        # A commit for every version: a run that stops later keeps what it published.
-        commit_main(f"Version {name} {version}")
         result["published"].append(f"{name} {version}")
         remember_readme(name, version, versions, files.get("README.md"))
     except Refused as reason:
@@ -760,7 +827,7 @@ def publish(name, package, directory, tag, version, seen, result):
     except Exception as error:
         if version in versions:
             ERRORS.append(f"{name} {version}: {failure(error)}")
-            return  # written, not pushed: the next commit of this run or the next round carries it
+            return  # not written: the next round takes the zip already uploaded
         failed(name, tag, version, seen, failure(error), result)
 
 
@@ -790,10 +857,11 @@ def refuse(name, tag, version, seen, reason, result):
     versions, refusals, failures = versions_state(name)
     reason = cut(reason, 300)
     result["refused"].append(f"{name} {version}: {reason}")
+    if refusals.get(tag) == {"commit": seen, "reason": reason} and tag not in failures:
+        return  # the same refusal, already on main: nothing to write, nothing to commit
     refusals[tag] = {"commit": seen, "reason": reason}
     failures.pop(tag, None)
     write_versions(name, versions, refusals, failures)
-    record(name, f"Refused {name} {version}")
 
 
 def failed(name, tag, version, seen, reason, result):
@@ -809,7 +877,6 @@ def failed(name, tag, version, seen, reason, result):
     fail(result, f"{name} {version}: {reason}")
     failures[tag] = {"commit": seen, "reason": reason, "tries": tries}
     write_versions(name, versions, refusals, failures)
-    record(name, f"Failed {name} {version}")
 
 
 def standing_refusals(name):
@@ -1010,12 +1077,12 @@ def latest_readme(site, name, package, latest, entry):
         # Not on pages yet (a version published before this rule): the text from the repository, once.
         url = entry["readme_page"].replace("/src/commit/", "/raw/commit/") + "README.md"
         try:
-            with OPENER.open(forge_request(url), timeout=TIMEOUT) as response:
-                text = response.read(README_MAX + 1)
-            if len(text) <= README_MAX:
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                with open(path, "wb") as f:
-                    f.write(text)
+            text = fetch(forge_request(url), README_MAX)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(text)
+        except TooBig:
+            pass  # too big to show: the page links the repository
         except (urllib.error.URLError, OSError):
             pass  # a README that cannot be read now: the page links the repository, the next index tries again
     if os.path.exists(path):
@@ -1216,16 +1283,16 @@ def prove(name, repository):
         raise Refused(f"{domain} belongs to {', '.join(trusted)} in this registry, not to {account}")
     listed = []
     try:
-        with urllib.request.urlopen(f"https://{domain}/.well-known/maola", timeout=TIMEOUT) as response:
-            listed += response.read().decode(errors="replace").splitlines()
+        listed += fetch(f"https://{domain}/.well-known/maola", PROOF_MAX, PLAIN).decode(errors="replace").splitlines()
+    except TooBig:
+        raise Refused(f"https://{domain}/.well-known/maola is over 64 KB: it lists prefixes, one per line")
     except Exception:
         pass
     try:
         request = urllib.request.Request(f"https://cloudflare-dns.com/dns-query?name=_maola.{domain}&type=TXT",
                                          headers={"Accept": "application/dns-json"})
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-            for answer in json.loads(response.read()).get("Answer", []):
-                listed += re.findall(r'"([^"]*)"', answer.get("data", ""))
+        for answer in json.loads(fetch(request, PROOF_MAX, PLAIN)).get("Answer", []):
+            listed += re.findall(r'"([^"]*)"', answer.get("data", ""))
     except Exception:
         pass
     prefixes = [re.sub(r"^[a-z]+://", "", p.strip().lower()) for p in listed if p.strip()]
