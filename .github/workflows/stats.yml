@@ -1,0 +1,22 @@
+# The downloads of the night: download_count of every archive, the difference with the night before on the
+# branch "stats", then the index with downloads/<name>.json for the chart of the site.
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+concurrency:
+  group: pages
+jobs:
+  stats:
+    runs-on: ubuntu-latest
+    steps:
+      - name: The downloads
+        env:
+          FORGE_URL: ${{ github.server_url }}
+          REGISTRY_REPOSITORY: ${{ github.repository }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          git clone -q "${FORGE_URL/:\/\//://x-access-token:${REGISTRY_TOKEN}@}/${REGISTRY_REPOSITORY}.git" registry
+          cd registry
+          [ -f zerla.toml ] || { echo "no zerla.toml: the registry is not configured yet"; exit 0; }
+          python3 tools/registry.py stats

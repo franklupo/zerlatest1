@@ -1,0 +1,21 @@
+# The round of the tags: every new tag of a registered package becomes a version, by itself.
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+concurrency:
+  group: pages
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: The round
+        env:
+          FORGE_URL: ${{ github.server_url }}
+          REGISTRY_REPOSITORY: ${{ github.repository }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          git clone -q "${FORGE_URL/:\/\//://x-access-token:${REGISTRY_TOKEN}@}/${REGISTRY_REPOSITORY}.git" registry
+          cd registry
+          [ -f zerla.toml ] || { echo "no zerla.toml: the registry is not configured yet"; exit 0; }
+          python3 tools/registry.py scan

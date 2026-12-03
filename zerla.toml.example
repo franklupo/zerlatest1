@@ -1,0 +1,12 @@
+# The configuration of a zerla registry: copy this file to zerla.toml and change it. The workflows do nothing until
+# zerla.toml exists. Where the registry runs (the host, this repository) comes from the workflow, not from here.
+
+[registry]
+name = "my-registry"                    # shown by the site and written in config.json
+pages = "https://registry.example.org"  # where the branch "pages" is served: maola reads <pages>/config.json
+official = ""                           # names only the owner of this repository publishes, "maola/pkg/"; "" for none
+
+[archives]
+prefix = "my-registry-archive-"         # the repositories of the zips: <prefix>001, <prefix>002, ...
+max_packages = 10000                    # after this, a new package goes to a new archive
+max_size_mb = 51200                     # when the zips of an archive would pass this, the archive closes

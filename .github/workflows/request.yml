@@ -1,0 +1,22 @@
+# A request on an issue: register <name> or version <name>. The same file runs on GitHub, Forgejo and Gitea.
+on:
+  issues:
+    types: [opened]
+jobs:
+  request:
+    runs-on: ubuntu-latest
+    steps:
+      - name: The request
+        env:
+          FORGE_URL: ${{ github.server_url }}
+          REGISTRY_REPOSITORY: ${{ github.repository }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_USER: ${{ github.event.issue.user.login }}
+        run: |
+          git clone -q "${FORGE_URL/:\/\//://x-access-token:${REGISTRY_TOKEN}@}/${REGISTRY_REPOSITORY}.git" registry
+          cd registry
+          [ -f zerla.toml ] || { echo "no zerla.toml: the registry is not configured yet"; exit 0; }
+          python3 tools/registry.py issue

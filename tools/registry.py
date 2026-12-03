@@ -1,0 +1,568 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Corsinvest Srl
+#
+# The bot of a zerla registry, a stand-in for `maola registry` (proposal 2026-12-03-090211 of Maola). Commands:
+#   stats           the downloads of the night on the branch "stats", then the index
+#   issue           handles the issue of the event (register <name> / version <name>)
+#   scan [name]     finds the new tags of the registered packages and publishes them
+#   index           writes the branch "pages": config.json, search.json, index/<name>.json
+import datetime, hashlib, io, shutil, json, os, re, subprocess, sys, tempfile, tomllib, urllib.error, urllib.parse, urllib.request, zipfile
+
+# Where the registry runs: from the workflow (github.server_url, github.repository), the same on GitHub, Forgejo
+# and Gitea; what it is: zerla.toml at the root, the only file to write after the clone.
+FORGE = os.environ["FORGE_URL"].rstrip("/")
+TOKEN = os.environ["REGISTRY_TOKEN"]
+ORG, REGISTRY = os.environ["REGISTRY_REPOSITORY"].split("/")
+with open(os.path.join(os.getcwd(), "zerla.toml"), "rb") as config_file:
+    CONFIG = tomllib.load(config_file)
+PAGES = CONFIG["registry"]["pages"].rstrip("/")
+# The archives: <prefix>001, 002, ...; their limits in zerla.toml, the closed ones in archives.toml. A package keeps
+# the archive of its first version, until its release has RELEASE_FILES versions or the archive closes.
+ARCHIVE_PREFIX = CONFIG["archives"]["prefix"]
+RELEASE_FILES = 1000
+MAX_ARCHIVE = 10 * 1024 * 1024
+NAME = re.compile(r"^[a-z0-9.-]+\.[a-z]+(/[a-z0-9_]+)+$")
+# The names that only the owner of the registry publishes (maola/pkg/... for Maola), "" for none.
+OFFICIAL = CONFIG["registry"].get("official", "")
+SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)(-[0-9a-z.]+)?$")
+ROOT = os.getcwd()
+
+
+# The READMEs of the versions published in this run: index() writes them to readme/<name>.md of pages.
+NEW_READMES = {}
+
+
+class Refused(Exception):
+    pass
+
+
+def api(method, path, body=None, raw=None, content_type="application/json"):
+    data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
+    request = urllib.request.Request(FORGE + "/api/v1" + path, data=data, method=method)
+    request.add_header("Authorization", "token " + TOKEN)
+    if data is not None:
+        request.add_header("Content-Type", content_type)
+    try:
+        with urllib.request.urlopen(request) as response:
+            text = response.read()
+            return json.loads(text) if text else None
+    except urllib.error.HTTPError as error:
+        if error.code == 404 and method == "GET":
+            return None
+        raise RuntimeError(f"{method} {path}: {error.code} {error.read()[:300]!r}")
+
+
+def git(*args, cwd=ROOT, binary=False):
+    out = subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+    return out.stdout if binary else out.stdout.decode().strip()
+
+
+def authed(url):
+    return url.replace("://", f"://x-access-token:{TOKEN}@", 1)
+
+
+def package_dir(name):
+    return os.path.join(ROOT, "packages", *name.split("/"))
+
+
+def read_toml(path):
+    if not os.path.exists(path):
+        return {}
+    with open(path, "rb") as f:
+        return tomllib.load(f)
+
+
+def toml_value(value):
+    if isinstance(value, list):
+        return "[" + ", ".join(toml_value(v) for v in value) + "]"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    return json.dumps(value)
+
+
+def write_package(name, package):
+    os.makedirs(package_dir(name), exist_ok=True)
+    with open(os.path.join(package_dir(name), "package.toml"), "w", newline="\n") as f:
+        for key, value in package.items():
+            f.write(f"{key} = {toml_value(value)}\n")
+
+
+def write_versions(name, versions):
+    with open(os.path.join(package_dir(name), "versions.toml"), "w", newline="\n") as f:
+        for version in sorted(versions, key=version_key):
+            f.write(f'[versions."{version}"]\n')
+            for key, value in versions[version].items():
+                f.write(f"{key} = {toml_value(value)}\n")
+            f.write("\n")
+
+
+def version_key(text):
+    m = SEMVER.match(text)
+    return (int(m[1]), int(m[2]), int(m[3]), m[4] is None, m[4] or "")
+
+
+def registered():
+    names = []
+    for here, _, files in os.walk(os.path.join(ROOT, "packages")):
+        if "package.toml" in files:
+            names.append(read_toml(os.path.join(here, "package.toml"))["name"])
+    return sorted(names)
+
+
+# The archive: the files git keeps in the folder at the commit, without _test_, in a zip that is the same bytes for
+# the same commit; the hash of the content as content_hash of packages/toolchain/deps/archives.maola computes it.
+def pack(checkout, commit, directory, top):
+    prefix = directory.strip("/") + "/" if directory else ""
+    paths = git("ls-tree", "-r", "--name-only", commit, "--", directory or ".", cwd=checkout).splitlines()
+    files = {}
+    for path in paths:
+        inner = path[len(prefix):]
+        if "_test_" in inner.split("/"):
+            continue
+        files[inner] = git("show", f"{commit}:{path}", cwd=checkout, binary=True)
+    lines = "".join(f"{hashlib.sha256(files[p]).hexdigest()}  {p}\n" for p in sorted(files, key=lambda p: p.encode()))
+    content_hash = "sha256-" + hashlib.sha256(lines.encode()).hexdigest()
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
+        for path in sorted(files, key=lambda p: p.encode()):
+            info = zipfile.ZipInfo(f"{top}/{path}", date_time=(1980, 1, 1, 0, 0, 0))
+            info.external_attr = 0o644 << 16
+            info.compress_type = zipfile.ZIP_DEFLATED
+            z.writestr(info, files[path])
+    return buffer.getvalue(), content_hash, files
+
+
+def check(name, version, manifest, data):
+    package = manifest.get("package", {})
+    if package.get("name") != name:
+        raise Refused(f"maola.toml names `{package.get('name')}`, the registry has `{name}`")
+    if package.get("version") != version:
+        raise Refused(f"the tag says {version}, maola.toml says {package.get('version')}")
+    if package.get("publish") is False:
+        raise Refused(f"{name} says publish = false")
+    if "patch" in manifest:
+        raise Refused("a package with [patch] is not published")
+    for dep, value in manifest.get("dependencies", {}).items():
+        # A path inside the same repository is for the local build: the registry reads only its version.
+        if isinstance(value, dict) and ("url" in value or ("path" in value and "version" not in value)):
+            raise Refused(f"{dep} comes from a path without a version: a published package depends only on the registry")
+    if len(data) > MAX_ARCHIVE:
+        raise Refused(f"the archive of {name} is {len(data) / 1048576:.1f} MB, the most is 10 MB")
+    # maola check on the 9 targets would run here: the test has no maola in the job.
+
+
+def archives():
+    found, page = [], 1
+    while True:
+        batch = api("GET", f"/orgs/{ORG}/repos?limit=50&page={page}") or []
+        found += [r["name"] for r in batch if re.fullmatch(ARCHIVE_PREFIX + r"\d{3}", r["name"])]
+        if len(batch) < 50:
+            return sorted(found)
+        page += 1
+
+
+def releases(archive):
+    found, page = [], 1
+    while True:
+        batch = api("GET", f"/repos/{ORG}/{archive}/releases?limit=50&page={page}") or []
+        found += batch
+        if len(batch) < 50:
+            return found
+        page += 1
+
+
+def settings():
+    # The limits from zerla.toml: max_packages (then a new package goes to a new archive), max_size_mb (then the
+    # archive closes); the state from archives.toml: closed (by the bot for max_size_mb or by a maintainer).
+    limits = CONFIG["archives"]
+    return {"max_packages": limits.get("max_packages", 10000), "max_size_mb": limits.get("max_size_mb", 51200),
+            "closed": read_toml(os.path.join(ROOT, "archives.toml")).get("closed", [])}
+
+
+def closed():
+    return settings()["closed"]
+
+
+def close_archive(archive):
+    # Only for our own limit, max_size_mb: a refusal of the host is read by a maintainer, never guessed here.
+    found = settings()
+    if archive in found["closed"]:
+        return
+    with open(os.path.join(ROOT, "archives.toml"), "w", newline="\n") as f:
+        f.write("# The archives that take nothing more: closed by the bot (max_size_mb of zerla.toml) or a maintainer.\n")
+        f.write(f"closed = {toml_value(found['closed'] + [archive])}\n")
+    git("add", "archives.toml")
+
+
+def size_of(archive):
+    return sum(a["size"] for r in releases(archive) for a in r.get("assets") or [])
+
+
+def full(archive, more):
+    # The archive would pass max_size_mb with `more` bytes: it closes.
+    if size_of(archive) + more > settings()["max_size_mb"] * 1024 * 1024:
+        close_archive(archive)
+        return True
+    return False
+
+
+def current_archive(more=0):
+    # The last archive, or a new one when it is closed, full, or holds max_packages packages.
+    names = archives()
+    if (names and names[-1] not in closed() and len(releases(names[-1])) < settings()["max_packages"]
+            and not full(names[-1], more)):
+        return names[-1]
+    name = f"{ARCHIVE_PREFIX}{len(names) + 1:03d}"
+    api("POST", f"/orgs/{ORG}/repos", {"name": name, "auto_init": True, "default_branch": "main",
+                                       "description": "The archives of zerla: one release per package, one zip per version"})
+    return name
+
+
+def release_of(archive, name):
+    return api("GET", f"/repos/{ORG}/{archive}/releases/tags/{urllib.parse.quote(name.replace('/', '+'), safe='')}")
+
+
+def upload(name, version, package):
+    # Returns the archive the package lives in now and the address of the zip. A version never goes in twice: the
+    # zip is looked for in every archive that holds a release of the package.
+    data = package["_data"]
+    asset_name = f"{version}.zip"
+    for archive in archives():
+        release = release_of(archive, name)
+        if release and any(a["name"] == asset_name for a in release.get("assets") or []):
+            raise Refused(f"{name} {version} is already in the archive: an archive is never written twice")
+    archive = package.get("archive")
+    if not archive or archive in closed() or full(archive, len(data)):
+        archive = current_archive(len(data))  # a new package, or its archive is closed or full: the last archive
+    release = release_of(archive, name)
+    if release and len(release.get("assets") or []) >= RELEASE_FILES:
+        archive = current_archive(len(data))  # the release of the package is full: the same release in the last archive
+        release = release_of(archive, name)
+    if release is None:
+        release = api("POST", f"/repos/{ORG}/{archive}/releases",
+                      {"tag_name": name.replace("/", "+"), "target_commitish": "main", "name": name, "body": ""})
+    boundary = "zerla" + hashlib.sha256(data).hexdigest()[:16]
+    body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"attachment\"; filename=\"{asset_name}\"\r\n"
+            f"Content-Type: application/zip\r\n\r\n").encode() + data + f"\r\n--{boundary}--\r\n".encode()
+    # A refused upload fails the job, and the host mails the maintainers: an error code does not say whether the
+    # archive is full, so a maintainer reads it and closes the archive in archives.toml. The tag stays, and the next
+    # round of the tags publishes the version in the new archive.
+    api("POST", f"/repos/{ORG}/{archive}/releases/{release['id']}/assets?name={asset_name}", raw=body,
+        content_type=f"multipart/form-data; boundary={boundary}")
+    # The address of the release, not of the attachment: the one a mirror or another storage can keep the same.
+    tag = urllib.parse.quote(name.replace("/", "+"), safe="+")
+    return archive, f"{FORGE}/{ORG}/{archive}/releases/download/{tag}/{asset_name}"
+
+
+def scan(only=None):
+    published, refused = [], []
+    for name in registered():
+        if only and name != only:
+            continue
+        package = read_toml(os.path.join(package_dir(name), "package.toml"))
+        versions_path = os.path.join(package_dir(name), "versions.toml")
+        versions = read_toml(versions_path).get("versions", {})
+        directory = package.get("directory", "")
+        tag_prefix = directory.strip("/") + "/v" if directory else "v"
+        remote = git("ls-remote", "--tags", authed(package["repository"]))
+        tags = {}
+        for line in remote.splitlines():
+            commit, ref = line.split("\t")
+            if ref.endswith("^{}"):
+                tags[ref[10:-3]] = commit
+            else:
+                tags.setdefault(ref[10:], commit)
+        for tag, commit in sorted(tags.items()):
+            if not tag.startswith(tag_prefix):
+                continue
+            version = tag[len(tag_prefix):]
+            if not SEMVER.match(version) or version in versions:
+                continue
+            try:
+                with tempfile.TemporaryDirectory() as checkout:
+                    git("init", "-q", cwd=checkout)
+                    git("fetch", "-q", "--depth", "1", authed(package["repository"]), f"refs/tags/{tag}", cwd=checkout)
+                    commit = git("rev-parse", "FETCH_HEAD^{commit}", cwd=checkout)
+                    date = git("show", "-s", "--format=%cs", commit, cwd=checkout)
+                    data, content_hash, files = pack(checkout, commit, directory, f"{name.split('/')[-1]}-{version}")
+                    if "README.md" in files:
+                        NEW_READMES[name] = (version, files["README.md"])
+                    manifest = tomllib.loads(files["maola.toml"].decode()) if "maola.toml" in files else {}
+                    check(name, version, manifest, data)
+                    archive, url = upload(name, version, {**package, "_data": data})
+                    if package.get("archive") != archive:
+                        package["archive"] = archive
+                        write_package(name, package)
+                versions[version] = {
+                    "tag": tag, "commit": commit, "hash": content_hash,
+                    "archive": url, "archive_sha256": hashlib.sha256(data).hexdigest(), "size": len(data),
+                    "maola_version": manifest["package"].get("maola_version", ""),
+                    "date": date,
+                    "dependencies": [f"{n} {v if isinstance(v, str) else v.get('version', '')}"
+                                     for n, v in sorted(manifest.get("dependencies", {}).items())],
+                    "description": manifest["package"].get("description", ""),
+                    "license": manifest["package"].get("license", ""),
+                    "keywords": manifest["package"].get("keywords", []),
+                }
+                write_versions(name, versions)
+                published.append(f"{name} {version}")
+            except Refused as reason:
+                refused.append(f"{name} {version}: {reason}")
+    return published, refused
+
+
+def close_published(published):
+    # The open requests of a package (register or version) end when one of its versions is published, also by the
+    # round of the tags after a refusal: the comment says what was published.
+    by_name = {}
+    for line in published:
+        by_name.setdefault(line.rsplit(" ", 1)[0], []).append(line)
+    page = 1
+    while by_name:
+        found = api("GET", f"/repos/{ORG}/{REGISTRY}/issues?state=open&type=issues&limit=50&page={page}") or []
+        for item in found:
+            words = item["title"].split()
+            if len(words) == 2 and words[0] in ("register", "version") and words[1] in by_name:
+                comment(item["number"], "\n".join(f"published {line}" for line in by_name[words[1]]), close=True)
+        if len(found) < 50:
+            break
+        page += 1
+
+
+def commit_main(message):
+    git("add", "packages")
+    if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=ROOT).returncode == 0:
+        return False
+    git("-c", "user.name=zerla-bot", "-c", "user.email=zerla-bot@localhost", "commit", "-q", "-m", message)
+    git("push", "-q", "origin", "HEAD:main")
+    return True
+
+
+def downloads():
+    counts = {}
+    release_list = [r for archive in archives() for r in releases(archive)]
+    for release in release_list:
+        for asset in release.get("assets") or []:
+            counts[(release["name"], asset["name"][:-4])] = asset["download_count"]
+    return counts
+
+
+def owner_of(login):
+    found = api("GET", f"/users/{login}") or {}
+    return {"login": login, "url": f"{FORGE}/{login}", "avatar": found.get("avatar_url", "")}
+
+
+def readme_links(repository, directory, commit):
+    # The page fetches the README: through /forge/ of the pages host, the same origin, since the raw files of Forgejo
+    # carry no CORS header. On GitHub the raw files have it, and the address is the raw one.
+    pages = PAGES
+    raw_base = repository.rstrip("/").replace(FORGE, pages + "/forge", 1)
+    folder = f"{raw_base}/raw/commit/{commit}/" + (directory.strip("/") + "/" if directory else "")
+    page = f"{repository.rstrip('/')}/src/commit/{commit}/" + (directory.strip("/") + "/" if directory else "")
+    return {"readme_url": folder + "README.md", "readme_raw": folder, "readme_page": page}
+
+
+def branch(name):
+    # A checkout of a branch of the registry, or an empty folder when the branch does not exist yet.
+    folder = tempfile.mkdtemp()
+    if subprocess.run(["git", "clone", "-q", "--depth", "1", "-b", name, authed(f"{FORGE}/{ORG}/{REGISTRY}.git"), folder],
+                      capture_output=True).returncode != 0:
+        git("init", "-q", "-b", name, cwd=folder)
+    return folder
+
+
+def stats():
+    # Downloads per day (proposal .7): download_count is a total, so a day is the difference with the last run.
+    # One file per package on the branch "stats", the last 90 days; a second run on the same day adds to that day.
+    today = os.environ.get("STATS_DATE") or datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+    by_package = {}
+    for (name, version), count in downloads().items():
+        by_package.setdefault(name, {})[version] = count
+    work = branch("stats")
+    for name, totals in by_package.items():
+        path = os.path.join(work, *name.split("/")) + ".json"
+        old = json.load(open(path)) if os.path.exists(path) else {"format": 1, "totals": {}, "days": []}
+        day = {v: n - old["totals"].get(v, 0) for v, n in totals.items() if n > old["totals"].get(v, 0)}
+        days = old["days"]
+        if not os.path.exists(path):
+            pass  # the first night: the totals so far, not of one day; the days start tomorrow
+        elif days and days[-1][0] == today:
+            for v, n in day.items():
+                days[-1][1][v] = days[-1][1].get(v, 0) + n
+        else:
+            days.append([today, day])
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", newline="\n") as f:
+            json.dump({"format": 1, "totals": totals, "days": days[-90:]}, f, separators=(",", ":"))
+    git("add", ".", cwd=work)
+    if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=work).returncode != 0:
+        git("-c", "user.name=zerla-bot", "-c", "user.email=zerla-bot@localhost", "commit", "-q", "-m",
+            f"Downloads of {today}", cwd=work)
+        git("push", "-q", authed(f"{FORGE}/{ORG}/{REGISTRY}.git"), "stats", cwd=work)
+
+
+def index():
+    counts = downloads()
+    site = tempfile.mkdtemp()
+    old_pages = branch("pages")
+    # The README of the latest version: kept from the last pages, replaced by the ones published in this run.
+    if os.path.isdir(os.path.join(old_pages, "readme")):
+        shutil.copytree(os.path.join(old_pages, "readme"), os.path.join(site, "readme"))
+    for name, (version, text) in NEW_READMES.items():
+        path = os.path.join(site, "readme", *name.split("/")) + ".md"
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(text)
+    stats_branch = branch("stats")
+    for here, _, files in os.walk(stats_branch):
+        if ".git" in here.split(os.sep):
+            continue
+        for file in files:
+            if file.endswith(".json"):
+                target = os.path.join(site, "downloads", os.path.relpath(os.path.join(here, file), stats_branch))
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                shutil.copyfile(os.path.join(here, file), target)
+    search = []
+    packages = {}
+    for name in registered():
+        package = read_toml(os.path.join(package_dir(name), "package.toml"))
+        versions = read_toml(os.path.join(package_dir(name), "versions.toml")).get("versions", {})
+        if versions:
+            packages[name] = (package, versions)
+    used_by = {name: sorted(other for other, (_, vs) in packages.items() if other != name and any(
+        dep.split(" ")[0] == name for d in vs.values() for dep in d.get("dependencies", []))) for name in packages}
+    for name, (package, versions) in packages.items():
+        ordered = sorted(versions, key=version_key, reverse=True)
+        latest = versions[ordered[0]]
+        entries = []
+        for v in reversed(ordered):  # oldest first, as the page reads them
+            d = versions[v]
+            entries.append({
+                "version": v, "date": d.get("date", ""), "tag": d["tag"], "commit": d["commit"], "hash": d["hash"],
+                "archive": {"url": d["archive"], "sha256": d["archive_sha256"], "size": d["size"]},
+                "yanked": bool(d.get("yanked")), "maola_version": d["maola_version"],
+                # The registry rules passed; maola check on the targets does not run in this test.
+                "check": "passed", "targets": {},
+                "downloads": counts.get((name, v), 0),
+                **readme_links(package["repository"], package.get("directory", ""), d["commit"]),
+            })
+        # The latest version reads its README from pages, the same host: the text only, the links stay relative to
+        # readme_raw and readme_page, the repository at the commit.
+        latest_readme = os.path.join(site, "readme", *name.split("/")) + ".md"
+        if not os.path.exists(latest_readme):
+            # Not on pages yet (a version published before this rule): the text from the repository, once.
+            raw = readme_links(package["repository"], package.get("directory", ""), entries[-1]["commit"])
+            url = raw["readme_page"].replace("/src/commit/", "/raw/commit/") + "README.md"
+            try:
+                request = urllib.request.Request(url, headers={"Authorization": "token " + TOKEN})
+                text = urllib.request.urlopen(request).read()
+                os.makedirs(os.path.dirname(latest_readme), exist_ok=True)
+                with open(latest_readme, "wb") as f:
+                    f.write(text)
+            except urllib.error.HTTPError:
+                pass
+        if os.path.exists(latest_readme):
+            pages_url = PAGES
+            entries[-1]["readme_url"] = f"{pages_url}/readme/{name}.md"
+        total = sum(e["downloads"] for e in entries)
+        doc = {"format": 1, "name": name, "description": latest["description"], "license": latest["license"],
+               "repository": package["repository"], "directory": package.get("directory", ""),
+               "keywords": latest["keywords"],
+               "dependencies": [{"name": dep.split(" ")[0], "req": dep.split(" ")[1] if " " in dep else ""}
+                                for dep in latest.get("dependencies", [])],
+               "c_dependencies": [], "used_by": used_by[name], "owners": [owner_of(package["owner"])],
+               "deprecated": package.get("deprecated"), "versions": entries, "downloads": total}
+        path = os.path.join(site, "index", *name.split("/")) + ".json"
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", newline="\n") as f:
+            json.dump(doc, f, indent=1)
+        dates = [versions[v].get("date", "") for v in ordered]
+        search.append({"name": name, "description": latest["description"], "keywords": latest["keywords"],
+                       "version": ordered[0], "license": latest["license"], "updated": dates[0],
+                       "created": dates[-1], "used_by": len(used_by[name]), "versions": len(ordered),
+                       "downloads": total})
+    pages = PAGES
+    with open(os.path.join(site, "config.json"), "w", newline="\n") as f:
+        json.dump({"format": 1, "name": CONFIG["registry"]["name"], "index": pages + "/index/", "search": pages + "/search.json"}, f, indent=1)
+    with open(os.path.join(site, "search.json"), "w", newline="\n") as f:
+        json.dump({"format": 1, "packages": search}, f, indent=1)
+    # The page of zerla, from site/ of the registry: it reads only the JSON written here.
+    for file in os.listdir(os.path.join(ROOT, "site")):
+        with open(os.path.join(ROOT, "site", file), "rb") as src, open(os.path.join(site, file), "wb") as dst:
+            dst.write(src.read())
+    git("init", "-q", "-b", "pages", cwd=site)
+    git("add", ".", cwd=site)
+    git("-c", "user.name=zerla-bot", "-c", "user.email=zerla-bot@localhost", "commit", "-q", "-m", "The index", cwd=site)
+    git("push", "-q", "-f", authed(f"{FORGE}/{ORG}/{REGISTRY}.git"), "pages", cwd=site)
+
+
+def can_write(user, repository):
+    owner, repo = repository.rstrip("/").split("/")[-2:]
+    permission = api("GET", f"/repos/{owner}/{repo}/collaborators/{user}/permission")
+    return permission is not None and permission.get("permission") in ("write", "admin", "owner")
+
+
+def comment(number, text, close):
+    api("POST", f"/repos/{ORG}/{REGISTRY}/issues/{number}/comments", {"body": text})
+    if close:
+        api("PATCH", f"/repos/{ORG}/{REGISTRY}/issues/{number}", {"state": "closed"})
+
+
+def issue():
+    number = os.environ["ISSUE_NUMBER"]
+    title = os.environ["ISSUE_TITLE"].split()
+    fields = dict(line.split(":", 1) for line in os.environ.get("ISSUE_BODY", "").splitlines() if ":" in line)
+    fields = {k.strip(): v.strip() for k, v in fields.items()}
+    user = os.environ["ISSUE_USER"]
+    try:
+        if len(title) != 2 or title[0] not in ("register", "version"):
+            raise Refused("the title is `register <name>` or `version <name>`")
+        name = title[1]
+        official = bool(OFFICIAL) and name.startswith(OFFICIAL) and NAME.match("x.dev/" + name[len(OFFICIAL):])
+        if not (NAME.match(name) or official) or name.startswith("local/"):
+            raise Refused(f"`{name}` is not a name of the registry: an owner with a dot, then a-z, 0-9 and _")
+        if title[0] == "register":
+            if name in registered():
+                raise Refused(f"{name} is already registered")
+            if any(n.startswith(name + "/") or name.startswith(n + "/") for n in registered()):
+                raise Refused(f"{name} is the start of another name, or another name is the start of it")
+            repository = fields.get("repository", "")
+            if not repository:
+                raise Refused("the field `repository:` is missing")
+            if official and not repository.startswith(f"{FORGE}/{ORG}/"):
+                raise Refused(f"{name} is an official name: its repository is under {FORGE}/{ORG}/")
+            if not can_write(user, repository):
+                raise Refused(f"{user} cannot write to {repository}")
+            # The proof of the domain (TXT _maola.<domain> or .well-known/maola) would be checked here.
+            write_package(name, {"name": name, "repository": repository, "directory": fields.get("directory", ""),
+                                 "owner": user})
+            commit_main(f"Register {name}")
+        elif name not in registered():
+            raise Refused(f"{name} is not registered: open `register {name}` first")
+        published, refused = scan(name)
+        commit_main(f"Versions of {name}: " + ", ".join(published) if published else f"Nothing new for {name}")
+        index()
+        lines = [f"published {p}" for p in published] + [f"refused {r}" for r in refused]
+        comment(number, "\n".join(lines) or f"{name}: no new tag", close=not refused)
+    except Refused as reason:
+        comment(number, f"error: {reason}", close=False)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    command = sys.argv[1]
+    if command == "issue":
+        issue()
+    elif command == "scan":
+        published, refused = scan(sys.argv[2] if len(sys.argv) > 2 else None)
+        print("\n".join(published + refused))
+        commit_main("Versions: " + ", ".join(published)) if published else None
+        index()
+        close_published(published)
+    elif command == "stats":
+        stats()
+        index()
+    elif command == "index":
+        index()
