@@ -41,7 +41,7 @@ All optional: without it the page shows the name and the zerla basket.
 | `heading` | `"Maola packages"` | the title of the home page; the word "Maola" in it gets the strawberry |
 | `accent` | the zerla red | the color of buttons and links, `"#0b6bcb"` |
 | `logo` | the zerla basket | a file of this repository, `"assets/acme.svg"`, copied to `pages` |
-| `banner` | `""` | a line above the header, for a notice: plain text, no HTML; a reader closes it with ×, and it comes back when the text changes |
+| `banner` | `""` | a line above the header, for a notice: plain text, no HTML; a reader closes it with its button, and it comes back when the text changes |
 | `banner_link` | `""` | where the banner leads, optional |
 | `links` | `[]` | links in the header, before Publish, `{ text, url }` each: the intranet, the support of a company |
 
