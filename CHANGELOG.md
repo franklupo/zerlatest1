@@ -3,6 +3,10 @@
 
 # Changelog
 
+## v0.2.1
+
+- `docs/update.md`: the pull request of `update.yml` explained.
+
 ## v0.2.0
 
 - `update.yml`: every Monday, or by hand, a pull request with the newest version of zerla and what changes; a conflict is an issue.
