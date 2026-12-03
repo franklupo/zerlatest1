@@ -131,14 +131,21 @@ The bot writes the index and the site to the branch `pages` on the first run. Se
       listen 80;
       absolute_redirect off;
       location = / { rewrite ^ /index.html last; }
-      # The READMEs of the packages, read by the page from the same origin: the raw files of the host.
-      location /forge/ {
-          proxy_pass https://forge.example.org/;
+      # The READMEs of the packages, read by the page from the same origin: only a Markdown file of a repository at a
+      # commit, as plain text in a sandbox. Anything else of the host stays off this origin: a file of any user served
+      # here as HTML would run as the registry page.
+      location ~ "^/forge/[^/]+/[^/]+/raw/commit/[0-9a-f]{40}/([^/]+/)*[^/]+\.md$" {
+          rewrite ^/forge/(.*)$ /$1 break;
+          proxy_pass https://forge.example.org;
           proxy_hide_header Content-Type;
           proxy_hide_header X-Content-Type-Options;
+          proxy_hide_header Content-Security-Policy;
           proxy_hide_header Set-Cookie;
-          add_header Content-Type $page_type always;
+          add_header Content-Type "text/plain; charset=utf-8" always;
+          add_header X-Content-Type-Options nosniff always;
+          add_header Content-Security-Policy "sandbox; default-src 'none'" always;
       }
+      location /forge/ { return 404; }
       location / {
           proxy_pass https://forge.example.org/acme/registry/raw/branch/pages/;
           proxy_hide_header Content-Type;
@@ -146,6 +153,7 @@ The bot writes the index and the site to the branch `pages` on the first run. Se
           proxy_hide_header Content-Security-Policy;
           proxy_hide_header Set-Cookie;
           add_header Content-Type $page_type always;
+          add_header X-Content-Type-Options nosniff always;
           add_header Access-Control-Allow-Origin * always;
       }
   }

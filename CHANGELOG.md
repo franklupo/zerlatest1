@@ -3,6 +3,23 @@
 
 # Changelog
 
+## v0.3.1
+
+- `docs/setup.md`: the proxy `/forge/` passes only a Markdown file at a commit, as plain text in a sandbox. Change the nginx block of your registry: the old one served any file of the host as HTML on the origin of the site.
+- `register` keeps the id of the repository; a tag of a repository with the same address and another id is refused. A package registered before gets its id at the next round.
+- The token follows a redirect only on the host of the registry, never to an object storage.
+- A zip takes only plain files with portable paths: no backslash, `:`, `..`, link, submodule, or two names that differ only in case. The files weigh at most 10 times `max_size_mb` unpacked, read before any byte is loaded.
+- Who may register: the owner of the repository, or a member of a team that writes to it; a collaborator is seen only when the bot has Admin.
+- A refused tag, or one failed 3 times, is kept in `versions.toml` with its commit and skipped until the tag moves; a `version` request reads it again.
+- A dependency is a package of this registry with that version published; a stable version does not depend on a pre-release.
+- A commit that conflicts with `main` is undone, and the next commit of the run starts clean.
+- The README of the latest version only: a refused tag or an older version never replaces it.
+- A zip taken again after a stopped run is compared by its files, not its bytes.
+- A request that fails stays open and says why; a request that publishes nothing does not write the pages.
+- The avatars of the owners are kept on `pages` in `owners.json`, asked again after 7 days.
+- The site hides the column Check while no version has it.
+- Every git command has a timeout; pre-releases sort as SemVer says (`rc.2` before `rc.10`); a new archive takes the number after the highest; an account with `-` or `.` registers its name with `_`.
+
 ## v0.3.0
 
 - The token of the bot goes only to its own host: a package lives in a repository of the host of the registry.

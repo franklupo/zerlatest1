@@ -41,8 +41,8 @@ and the repository from the workflow (`github.server_url`, `github.repository`),
 | Where | What |
 |---|---|
 | `zerla.toml` | the configuration: the only file to write |
-| `packages/<name>/package.toml` | the name, its repository and folder, its owner, the archive of its zips |
-| `packages/<name>/versions.toml` | every version: tag, commit, `hash`, the zip and its `sha256`, date, dependencies |
+| `packages/<name>/package.toml` | the name, its repository, the id the host gives it, its folder, its owner, the archive of its zips |
+| `packages/<name>/versions.toml` | every version: tag, commit, `hash`, the zip and its `sha256`, date, dependencies; the tags refused or failed, with their commit: skipped until the tag moves or a `version` request asks again |
 | `archives.toml` | the archives that take nothing more |
 | `tools/registry.py` | the bot (until `maola registry` exists) |
 | `site/` | the page, which reads only the JSON of the index |
