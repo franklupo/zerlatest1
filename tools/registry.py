@@ -7,7 +7,7 @@
 #   scan [name]     finds the new tags of the registered packages and publishes them
 #   update          opens a pull request with the newest version of Zerla
 #   index           writes the branch "pages": config.json, search.json, index/<name>.json
-import datetime, hashlib, io, shutil, json, os, re, subprocess, sys, tempfile, time, tomllib, urllib.error, urllib.parse, urllib.request, zipfile
+import datetime, hashlib, io, shutil, json, os, re, subprocess, sys, tempfile, time, tomllib, unicodedata, urllib.error, urllib.parse, urllib.request, zipfile
 
 # Where the registry runs: from the workflow (github.server_url, github.repository), the same on GitHub, Forgejo
 # and Gitea; what it is: zerla.toml at the root, the only file to write after the clone.
@@ -334,16 +334,39 @@ def about(manifest, files):
     }
 
 
+# The names Windows keeps for its devices, with any extension (con.txt too), and the characters it refuses in a name.
+RESERVED = {"con", "prn", "aux", "nul", *(f"{d}{n}" for d in ("com", "lpt") for n in "123456789\u00b9\u00b2\u00b3")}
+NOT_ON_WINDOWS = set('<>:"|?*\\')
+# The longest path in a zip: a project unpacks it under its own folders, and Windows stops at 260 characters.
+MAX_PATH = 200
+
+
 def bad_path(path):
     # Why a path of the tree cannot go in a zip, or None. Git on Linux takes names that an extractor reads as a way
-    # out of the folder: a backslash is a separator on Windows, ".." climbs, ":" names a drive or a stream.
-    if not path or path.startswith("/") or "\\" in path or ":" in path:
-        return f"`{path}` is not a portable path"
-    if any(part in ("", ".", "..") for part in path.split("/")):
-        return f"`{path}` has an empty, `.` or `..` part"
+    # out of the folder, or that Windows cannot write: a backslash is a separator, ".." climbs, ":" names a drive or
+    # a stream, "con" is a device, a name that ends with a dot or a space loses it.
     if any(ord(c) < 32 or c == "\x7f" for c in path):
         return f"{path!r} has a control character"
+    if not path or path.startswith("/"):
+        return f"`{path}` is not a portable path"
+    if len(path) > MAX_PATH:
+        return f"`{cut(path, 60)}` is longer than {MAX_PATH} characters"
+    if any(c in NOT_ON_WINDOWS for c in path):
+        return f"`{path}` has a character Windows refuses in a name: < > : \" | ? * \\"
+    for part in path.split("/"):
+        if part in ("", ".", ".."):
+            return f"`{path}` has an empty, `.` or `..` part"
+        if part.endswith((".", " ")):
+            return f"`{path}` has a name that ends with a dot or a space"
+        if part.split(".")[0].rstrip(" ").lower() in RESERVED:
+            return f"`{path}` has a name Windows keeps for a device: `{part}`"
     return None
+
+
+def path_key(path):
+    # Two paths that are the same file on Windows or macOS have the same key: case, Unicode normal form, and the
+    # dots and spaces Windows drops at the end of a name.
+    return "/".join(unicodedata.normalize("NFC", s).casefold().rstrip(". ") for s in path.split("/"))
 
 
 def content_hash(files):
@@ -378,11 +401,26 @@ def tree(checkout, commit, directory):
         reason = bad_path(inner)
         if reason:
             raise Refused(reason)
-        if inner.lower() in seen:
-            raise Refused(f"`{inner}` and `{seen[inner.lower()]}` are the same file on Windows and macOS")
-        seen[inner.lower()] = inner
+        same = same_file(inner, seen)
+        if same:
+            raise Refused(f"`{inner}` and `{same}` are the same file on Windows and macOS")
         found.append((blob, inner, int(size)))
     return found
+
+
+def same_file(path, seen):
+    # The path already in the zip that is the same file as this one, or None: two files with one key, or a file with
+    # the key of a folder of another (a and A/b). seen maps the keys of files and folders to their paths.
+    parts = path_key(path).split("/")
+    folders = ["/".join(parts[:i]) for i in range(1, len(parts))]
+    key = "/".join(parts)
+    other = seen.get(key) or next((seen[f] for f in folders if f in seen and seen[f][1] == "file"), None)
+    if other:
+        return other[0]
+    seen[key] = (path, "file")
+    for i, folder in enumerate(folders):
+        seen.setdefault(folder, ("/".join(path.split("/")[:i + 1]), "folder"))
+    return None
 
 
 def blobs(checkout, ids):
@@ -641,26 +679,36 @@ def upload(name, version, package):
     return archive, f"{FORGE}/{ORG}/{archive}/releases/download/{tag}/{asset_name}", data
 
 
-def repository_id(repository):
-    # The id the host gives a repository: it does not pass to another one with the same address, as a name does
-    # when an account or a repository is deleted and made again by someone else. None when it does not exist.
+def repository_info(repository):
+    # The repository as the host knows it, or None: the API follows a rename, so the address typed may not be its
+    # address now. Every check runs on what this returns, never on the address typed.
     owner, repo = repository.rstrip("/").split("/")[-2:]
-    found = api("GET", f"/repos/{owner}/{repo}")
-    return found["id"] if found else None
+    return api("GET", f"/repos/{urllib.parse.quote(owner)}/{urllib.parse.quote(repo)}")
 
 
 def same_repository(name, package):
-    # Why the tags of the package are not read, or None. A package registered before the id is kept gets it now.
-    identity = repository_id(package["repository"])
-    if identity is None:
-        return f"{package['repository']} does not exist: its tags wait for it"
+    # Why the tags of the package are not read, or None. The repository is the one with the id kept at register:
+    # renamed, its new address goes to package.toml; deleted and made again by someone else, it is another id. A
+    # package registered before the id is kept gets it now.
     if "repository_id" not in package:
-        package["repository_id"] = identity
+        found = repository_info(package["repository"])
+        if found is None:
+            return f"{package['repository']} does not exist: its tags wait for it"
+        package["repository_id"] = found["id"]
         write_package(name, package)
         commit_main(f"Repository id of {name}")
-    elif package["repository_id"] != identity:
-        return (f"{package['repository']} is not the repository registered (id {package['repository_id']}, now "
-                f"{identity}): it was deleted and made again; a maintainer binds the name again")
+        return None
+    found = api("GET", f"/repositories/{package['repository_id']}")
+    if found is None:
+        return (f"{package['repository']} (id {package['repository_id']}) does not exist any more, or the bot cannot "
+                f"read it: its tags wait for it")
+    address = f"{FORGE}/{found['full_name']}"
+    if address != package["repository"]:
+        if found["owner"]["login"].lower() != package["repository"].split("/")[-2].lower():
+            return f"{package['repository']} moved to another owner, {address}: a maintainer binds the name again"
+        package["repository"] = address
+        write_package(name, package)
+        commit_main(f"Repository of {name}: {address}")
     return None
 
 
@@ -906,7 +954,19 @@ def close_published(published, skip=None):
         page += 1
 
 
-def commit_main(message):
+def name_clash(name):
+    # Why a name cannot be registered next to the names of the registry, or None.
+    others = [n for n in registered() if n != name]
+    if name in others:
+        return f"{name} is already registered"
+    if any(n.startswith(name + "/") or name.startswith(n + "/") for n in others):
+        return f"{name} is the start of another name, or another name is the start of it"
+    return None
+
+
+def commit_main(message, register=None):
+    # register: the name a Register commit adds. Two requests opened together both pass the checks before the
+    # commit; the one that comes second sees the other on main after its rebase, and gives up.
     git("add", "packages")
     if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=ROOT).returncode == 0:
         return False
@@ -922,7 +982,13 @@ def commit_main(message):
             # fail on it. It is undone and main taken as it is; what this commit carried, the next round reads again.
             subprocess.run(["git", "rebase", "--abort"], cwd=ROOT, capture_output=True)
             git("reset", "-q", "--hard", "origin/main")
+            if register and register in registered():
+                raise Refused(f"{register} is already registered")
             raise RuntimeError(f"{message}: the commit conflicts with main, the next round tries again")
+        clash = register and name_clash(register)
+        if clash:
+            git("reset", "-q", "--hard", "origin/main")
+            raise Refused(clash)
     raise RuntimeError("main moved five times while the bot pushed")
 
 
@@ -940,14 +1006,19 @@ def owner_of(login):
     return {"login": login, "url": f"{FORGE}/{login}", "avatar": found.get("avatar_url", "")}
 
 
+def url_path(directory):
+    # A folder in an address, each part quoted: a % or a ? of a folder never reads as an escape or a query.
+    return urllib.parse.quote(directory.strip("/"), safe="/")
+
+
 def readme_links(repository, directory, commit):
     # The page fetches the README: through /forge/ of the pages host, the same origin, since the raw files of Forgejo
     # carry no CORS header. On GitHub the raw files have it, and the address is the raw one.
     # The proxy passes only that Markdown file (docs/setup.md): the images of the README come from the host itself,
     # readme_raw, which needs no CORS for an <img>.
-    inside = f"/raw/commit/{commit}/" + (directory.strip("/") + "/" if directory else "")
+    inside = f"/raw/commit/{commit}/" + (url_path(directory) + "/" if directory else "")
     proxied = repository.rstrip("/").replace(FORGE, PAGES + "/forge", 1) + inside
-    page = f"{repository.rstrip('/')}/src/commit/{commit}/" + (directory.strip("/") + "/" if directory else "")
+    page = f"{repository.rstrip('/')}/src/commit/{commit}/" + (url_path(directory) + "/" if directory else "")
     return {"readme_url": proxied + "README.md", "readme_raw": repository.rstrip("/") + inside, "readme_page": page}
 
 
@@ -1077,7 +1148,7 @@ def latest_readme(site, name, package, latest, entry):
         # Not on pages yet (a version published before this rule): the text from the repository, once.
         url = entry["readme_page"].replace("/src/commit/", "/raw/commit/") + "README.md"
         try:
-            text = fetch(forge_request(url), README_MAX)
+            text = fetch(url, README_MAX, PLAIN)  # without the token: a README is public, or not shown
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "wb") as f:
                 f.write(text)
@@ -1348,6 +1419,56 @@ def comment(number, text, close):
         api("PATCH", f"/repos/{ORG}/{REGISTRY}/issues/{number}", {"state": "closed"})
 
 
+def register(name, official, fields, user):
+    clash = name_clash(name)
+    if clash:
+        raise Refused(clash)
+    repository = fields.get("repository", "")
+    if not repository:
+        raise Refused("the field `repository:` is missing")
+    repository = repository.rstrip("/").removesuffix(".git")
+    if not REPOSITORY.fullmatch(repository):
+        raise Refused(f"the repository is `{FORGE}/<owner>/<repository>`: this registry reads packages from {FORGE}")
+    found = repository_info(repository)
+    if found is None:
+        raise Refused(f"{repository} does not exist, or the bot cannot read it")
+    # Every check runs on the repository as the host knows it: an address that leads to another one after a
+    # rename is not the address checked. A difference of case only is the same address.
+    address = f"{FORGE}/{found['full_name']}"
+    if address.lower() != repository.lower():
+        raise Refused(f"{repository} is now {address}: open the request again with that address")
+    if official and found["owner"]["login"].lower() != ORG.lower():
+        raise Refused(f"{name} is an official name: its repository is under {FORGE}/{ORG}/")
+    if not can_write(user, address):
+        raise Refused(f"{user} cannot write to {address}")
+    if not official:
+        prove(name, address)
+    directory = fields.get("directory", "").strip("/")
+    check_directory(directory, found)
+    # The id binds the name to this repository, not to its address (proposal, section 8.14).
+    write_package(name, {"name": name, "repository": address, "repository_id": found["id"],
+                         "directory": directory, "owner": user})
+    commit_main(f"Register {name}", register=name)
+
+
+# The folder of a package: it goes into addresses (the README the bot reads, the links of the page), so plain names.
+FOLDER = re.compile(r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*")
+
+
+def check_directory(directory, found):
+    if not directory:
+        return
+    if not FOLDER.fullmatch(directory) or bad_path(directory):
+        raise Refused(f"the field `directory:` is a folder of the repository, its names of A-Z, a-z, 0-9, ., _ and -, "
+                      f"no `.` or `..`: `{directory}` is not")
+    owner, repo = found["full_name"].split("/")
+    branch_name = found.get("default_branch", "")
+    inside = api("GET", f"/repos/{urllib.parse.quote(owner)}/{urllib.parse.quote(repo)}/contents/{url_path(directory)}"
+                        f"?ref={urllib.parse.quote(branch_name, safe='')}")
+    if not isinstance(inside, list):
+        raise Refused(f"`{directory}` is not a folder of {FORGE}/{found['full_name']} on its branch {branch_name}")
+
+
 def answer(number, name, result):
     # A request answers only what this run decided, and stays open only when it refused or failed something new:
     # a refusal from before, at the same commit, is listed once when nothing is new, and the request closes.
@@ -1377,34 +1498,10 @@ def issue():
         name = title[1]
         official = official_name(name)
         if not valid_name(name):
-            raise Refused(f"`{name}` is not a name of the registry: an owner with a dot, then a-z, 0-9 and _")
+            raise Refused(f"`{name}` is not a name of the registry: a domain then its parts (`acme.example/db`), or "
+                          f"an account of this host then its parts (`{HOST}/<account>/db`); the parts are a-z, 0-9 and _")
         if title[0] == "register":
-            if name in registered():
-                raise Refused(f"{name} is already registered")
-            if any(n.startswith(name + "/") or name.startswith(n + "/") for n in registered()):
-                raise Refused(f"{name} is the start of another name, or another name is the start of it")
-            repository = fields.get("repository", "")
-            if not repository:
-                raise Refused("the field `repository:` is missing")
-            repository = repository.rstrip("/").removesuffix(".git")
-            if not REPOSITORY.match(repository):
-                raise Refused(f"the repository is `{FORGE}/<owner>/<repository>`: this registry reads packages from {FORGE}")
-            if official and not repository.startswith(f"{FORGE}/{ORG}/"):
-                raise Refused(f"{name} is an official name: its repository is under {FORGE}/{ORG}/")
-            if not can_write(user, repository):
-                raise Refused(f"{user} cannot write to {repository}")
-            if not official:
-                prove(name, repository)
-            directory = fields.get("directory", "").strip("/")
-            if directory and bad_path(directory):
-                raise Refused(f"the field `directory:` {bad_path(directory)}")
-            # The id binds the name to this repository, not to its address (proposal, section 8.14).
-            identity = repository_id(repository)
-            if identity is None:
-                raise Refused(f"{repository} does not exist, or the bot cannot read it")
-            write_package(name, {"name": name, "repository": repository, "repository_id": identity,
-                                 "directory": directory, "owner": user})
-            commit_main(f"Register {name}")
+            register(name, official, fields, user)
         elif name not in registered():
             raise Refused(f"{name} is not registered: open `register {name}` first")
         result = scan(name)
