@@ -13,6 +13,7 @@
 - The zip of a version leaves out every subfolder that has its own `maola.toml`, at any depth, with everything inside it, as Cargo does: it is another package. A package at the root of a repository no longer carries the packages of its subfolders. The zips published before stay as they are.
 - The bot reads only its own comments to know what it said: the dedup of an answer, and the closing of the open requests of a published package. A `published ...` or `error: ...` line written by another user no longer silences an answer or keeps a request open.
 - The `updated:` comment on the issue for the maintainers goes through the dedup of the answers: two runs that update the issue together say it once (the issue got the same text twice). The same note is said again only after another comment of the bot.
+- Two registers of one name opened together: the one that loses answers `<name> is already registered by #<number>`, read from the commit of the winner, now `Register <name> (#<number>)`. The `published` of the winner no longer closes it in silence: a register is closed by a version only when the bot took it (its answer says `registered <name>:`). A register that took its name, reopened, reads its tags as a version request instead of refusing itself.
 
 ## v0.3.7
 

@@ -156,8 +156,11 @@ A `version <name>` request, or the scan after a `register`, reads the new tags, 
 refused and failed tag of its package again. It answers only what changed: published, refused for the first time or
 for another reason, failed. With nothing new it says so, lists the refusals that stand, and closes. It stays open
 only when this run refused or failed something; a version published later, by a request or the round, closes it,
-and the bot says `published` once on each request. A `register` the bot refused stays as it is: a version of that
-name is not its answer. Right before an answer the bot reads the issue again: closed by another run meanwhile, it
+and the bot says `published` once on each request. A `register` closes this way only when the bot took it (its
+answer says `registered <name>:`): a `register` the bot refused stays as it is, and of two registers of one name
+opened together, the one that lost the name is answered by its own run, `<name> is already registered by #<number>`,
+never closed by the `published` of the other. The commit of a register names its issue, `Register <name> (#<number>)`:
+the refusal reads it from `main`. A `register` that took its name, reopened, reads its tags as a `version` request. Right before an answer the bot reads the issue again: closed by another run meanwhile, it
 says nothing; the same text is never said twice. What the bot has said is read only from its own comments: a line
 `published ...` or `error: ...` written by anyone else is never taken for an answer of the bot. An error of the host while it closes another issue is written in
 the log, and the request goes on.

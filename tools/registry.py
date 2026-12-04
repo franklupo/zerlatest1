@@ -1714,8 +1714,9 @@ def standing_refusals(name):
 def close_published(published, skip=None):
     # The other open requests of a package (register or version) end when one of its versions is published, also by
     # the round of the tags after a refusal: one comment says what was published. The request of this run (skip)
-    # already has its answer. A register the bot refused (the name of another account, a name taken) is not the
-    # request of the owner: it stays as it is. An error of the host on another issue is logged, and the run goes on:
+    # already has its answer. A register closes only when the bot took it (its answer says `registered <name>:`): a
+    # register the bot refused, or one that lost the name to another register and has not answered yet, is not the
+    # request of the owner, and its own run answers it. An error of the host on another issue is logged, and the run goes on:
     # it never fails the request of this run, nor answers on it.
     by_name = {}
     for line in published:
@@ -1732,7 +1733,7 @@ def close_published(published, skip=None):
         try:
             # Another run may have said it here already: the run of this very request, for the same version.
             said = {line for c in comments(item["number"]) for line in (c.get("body") or "").splitlines()}
-            if words[0] == "register" and any(line.startswith("error:") for line in said):
+            if words[0] == "register" and not any(line.startswith(f"registered {words[1]}:") for line in said):
                 continue
             lines = [f"published {line}" for line in by_name[words[1]] if f"published {line}" not in said]
             if lines:
@@ -1806,7 +1807,7 @@ def name_clash(name, repository_id=None, directory="", packages=None):
             reason = entry.get("reason") if isinstance(entry, dict) else None
             return f"{other} is reserved: {reason or 'kept by the maintainers'}"
     if name in packages:
-        return f"{name} is already registered"
+        return f"{name} is already registered{registered_by(name)}"
     if any(n.startswith(name + "/") or name.startswith(n + "/") for n in packages):
         return f"{name} is the start of another name, or another name is the start of it"
     # One folder of one repository is one package: two names on it would publish the same tags twice.
@@ -1883,7 +1884,7 @@ def commit_main(message, register=None, again=None):
             subprocess.run(["git", "rebase", "--abort"], cwd=ROOT, capture_output=True, timeout=GIT_TIMEOUT)
             git("reset", "-q", "--hard", "origin/main")
             if register and register["name"] in registered():
-                raise Refused(f"{register['name']} is already registered")
+                raise Refused(f"{register['name']} is already registered{registered_by(register['name'])}")
             raise RuntimeError(f"{message}: the commit conflicts with main, the next round tries again")
         clash = register and name_clash(register["name"], register.get("repository_id"),
                                         register.get("directory", ""), main_packages())
@@ -2515,7 +2516,19 @@ def comment(number, text, close, fence=True, last=False):
     return True
 
 
-def register(name, official, fields, user):
+def registered_by(name):
+    # " by #<number>": the request whose Register commit is on main, or "" when main does not say (a register older
+    # than v0.3.8, or a commit by hand).
+    try:
+        subjects = git("log", "origin/main", "-F", f"--grep=Register {name} (#", "--format=%s").splitlines()
+    except Exception:
+        return ""
+    matches = (re.fullmatch(re.escape(f"Register {name} (#") + r"(\d+)\)", s) for s in subjects)
+    found = next((m for m in matches if m), None)
+    return f" by #{found[1]}" if found else ""
+
+
+def register(name, official, fields, user, number=""):
     clash = name_clash(name)
     if clash:
         raise Refused(clash)
@@ -2549,7 +2562,7 @@ def register(name, official, fields, user):
     package = {"name": name, "repository": address, "repository_id": found["id"], "directory": directory,
                "owner": found["owner"]["login"]}
     write_package(name, package)
-    commit_main(f"Register {name}", register=package)
+    commit_main(f"Register {name}" + (f" (#{number})" if number else ""), register=package)
     return package
 
 
@@ -2652,8 +2665,10 @@ def request(number):
             raise Refused(f"`{name}` is not a name of the registry: a domain then its parts (`acme.example/db`), or "
                           f"an account of this host then its parts (`{HOST}/<account>/db`); the parts are a-z, 0-9 and _")
         registered_as = None
-        if title[0] == "register":
-            registered_as = register(name, official, fields, user)
+        if title[0] == "register" and registered_by(name) == f" by #{number}" and name in registered():
+            pass  # the register that took the name, reopened: it reads the tags as a version request
+        elif title[0] == "register":
+            registered_as = register(name, official, fields, user, number)
         elif name not in registered():
             raise Refused(f"{name} is not registered: open `register {name}` first")
         result = scan(name)

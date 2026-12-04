@@ -116,7 +116,9 @@ request runs again.
 
 A version published by another request, or by the round, closes your open `version` request with
 `published <name> <version>`, and your `register` too when the bot took it. A `register` the bot refused (a name of
-another account, a name taken) is never closed by a version of that name. A request closed meanwhile gets no answer
+another account, a name taken) is never closed by a version of that name. Of two registers of one name opened
+together, the second gets `<name> is already registered by #<number of the first>`. A `register` that took its name,
+reopened, reads the tags as `version <name>` does. A request closed meanwhile gets no answer
 of its own run, and the bot never says the same text twice on one issue.
 
 ## After a refusal
@@ -201,7 +203,7 @@ repository: others become links.
 | the title is `register <name>` or `version <name>` | the title is two words: `register` or `version`, then the name |
 | `<name>` is not a name of the registry | follow the rules of the name, above |
 | `<name>` is not registered | open `register <name>` first |
-| `<name>` is already registered; is the start of another name | choose another name; to move your package to another folder or repository, ask the maintainers (below) |
+| `<name>` is already registered (by #N); is the start of another name | choose another name; to move your package to another folder or repository, ask the maintainers (below) |
 | `<name>` is reserved: `<reason>` | choose another name; the owner of a removed package may ask the maintainers to free it |
 | this folder is already the package `<name>` | the folder is published as `<name>`: use that name, or ask the maintainers to move it |
 | the field `repository:` is missing; the repository is `<host>/<owner>/<repository>` | write `repository:` with the address on `<host>` |
