@@ -1144,6 +1144,32 @@ def close_archive(archive):
     git("add", "archives.toml")
 
 
+# The archives the host has archived (read-only): found in this run, by the list or by a release refused.
+ARCHIVED = set()
+
+
+class Archived(Exception):
+    # The archive chosen was archived on the host: it takes nothing more, as a full one.
+    pass
+
+
+def is_archived(archive, again=False):
+    # The archive is archived on the host: it takes nothing more, and a release there is refused (Forgejo answers 500,
+    # GitHub 403). From the list of the archives, else read; again: read now, after a refusal. A read that fails: not
+    # known as archived.
+    if archive in ARCHIVED:
+        return True
+    info = None if again else ARCHIVE_INFO.get(archive)
+    if info is None:
+        try:
+            info = api("GET", f"/repos/{ORG}/{archive}") or {}
+        except Exception:
+            return False
+    if info.get("archived"):
+        ARCHIVED.add(archive)
+    return archive in ARCHIVED
+
+
 def size_of(archive):
     return sum(a["size"] for r in releases(archive) for a in r.get("assets") or [])
 
@@ -1251,7 +1277,7 @@ def current_archive(more=0, first=True):
     limits = settings()
     candidates = ([(line["open"], line["releases"])] if line["open"] else []) + [(s, []) for s in line["spares"]]
     chosen = next((c for c in candidates if c[0] not in limits["closed"] and packages_in(c[1]) < limits["max_packages"]
-                   and not full(c[0], more, c[1])), None)
+                   and not is_archived(c[0]) and not full(c[0], more, c[1])), None)
     load = load_of(line["open"], line["releases"], limits) if line["open"] else ("", 0)
     need = None
     if chosen:
@@ -1265,6 +1291,7 @@ def current_archive(more=0, first=True):
                 ERRORS.append(f"the next archive cannot be created: {failure(error)}")
     else:
         why = (f"{load[0]}" + (", and it is closed in archives.toml" if line["open"] in limits["closed"] else "")
+               + (", and it is archived on the host" if line["open"] in ARCHIVED else "")
                if line["open"] else "There is no open archive")
         need = make_next(line, f"{why}: it takes no new package, and the versions of new packages wait for the next "
                                f"archive.")
@@ -1497,7 +1524,7 @@ def upload(name, version, package):
     archive = package.get("archive")
     if STORE == "registry":
         archive = REGISTRY
-    elif not archive or archive in closed() or full(archive, len(data)):
+    elif not archive or archive in closed() or is_archived(archive) or full(archive, len(data)):
         archive = current_archive(len(data))  # a new package, or its archive is closed or full: the last archive
     release = release_of(archive, name)
     if release and len(release.get("assets") or []) >= RELEASE_FILES:
@@ -1513,7 +1540,12 @@ def upload(name, version, package):
         if other != archive:
             drop_release(other, found)
     if release is None:
-        release = new_release(archive, name)
+        try:
+            release = new_release(archive, name)
+        except Archived:
+            # Archived while this run went on: it takes nothing more, as a full archive. The next one, or the wait.
+            archive = current_archive(len(data))
+            release = release_of(archive, name) or new_release(archive, name)
     # A refused upload fails the job, and the host mails the maintainers: an error code does not say whether the
     # archive is full, so a maintainer reads it and closes the archive in archives.toml. The tag stays, and the next
     # round of the tags publishes the version in the new archive.
@@ -1616,6 +1648,9 @@ def new_release(archive, name):
         return made
     except Exception as error:
         refused = error
+    # An archived archive refuses every release (Forgejo with a 500, GitHub a 403): read once, no waiting.
+    if STORE != "registry" and is_archived(archive, again=True):
+        raise Archived(f"{archive} is archived on the host: it takes nothing more")
     deadline = time.monotonic() + TIMEOUT
     for pause in RELEASE_PAUSES:
         left = deadline - time.monotonic()

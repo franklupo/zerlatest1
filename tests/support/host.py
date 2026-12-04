@@ -75,12 +75,12 @@ class FakeHost:
         self.hooks.append((method, re.compile(pattern), hook))
 
     def repo(self, full_name, owner_kind="org", files=("README.md",), folders=(), empty=False, default_branch="main",
-             releases=(), teams=(), admin=False, permissions=None, rid=None):
+             releases=(), teams=(), admin=False, permissions=None, rid=None, archived=False):
         owner, name = full_name.split("/")
         repo = {"id": rid if rid is not None else next(self.ids), "name": name, "full_name": full_name,
                 "owner": {"login": owner}, "owner_kind": owner_kind, "default_branch": default_branch, "empty": empty,
                 "files": list(files), "folders": set(folders), "releases": [], "teams": list(teams), "admin": admin,
-                "permissions": dict(permissions or {})}
+                "permissions": dict(permissions or {}), "archived": archived}
         self.repos[full_name.lower()] = repo
         for release in releases:
             self.add_release(full_name, release["tag_name"], release.get("assets", ()))
@@ -233,7 +233,8 @@ class FakeHost:
         return self.repos.get(key) or self.aliases.get(key)
 
     def _info(self, repo):
-        return {k: v for k, v in repo.items() if k in ("id", "name", "full_name", "owner", "default_branch", "empty")}
+        return {k: v for k, v in repo.items() if k in ("id", "name", "full_name", "owner", "default_branch", "empty",
+                                                     "archived")}
 
     def _item(self, issue):
         return {**{k: v for k, v in issue.items() if k not in ("comments", "timeline")},
@@ -346,6 +347,9 @@ class FakeHost:
                 return self._page(repo["releases"], query, plain)
             sent = json.loads(raw) if raw else {}
             tag = sent.get("tag_name", "")
+            if repo.get("archived"):
+                # An archived repository: Forgejo answers 500 to a new release, GitHub 403.
+                return (403, "Repository was archived so is read-only.") if self.github else (500, "repo is archived")
             if any(r["tag_name"] == tag for r in repo["releases"]):
                 return (422, "already_exists") if self.github else (500, "release already exists")
             made = self.add_release(repo["full_name"], tag)

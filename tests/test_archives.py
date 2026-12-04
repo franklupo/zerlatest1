@@ -338,6 +338,41 @@ class EmptyReleases(BotTest):
         self.assertEqual(self.r.ERRORS, [])
         self.assertEqual(self.host.assets("acme-archive-002"), {self.TAG: ["0.1.0.zip"]})
 
+    # v0.3.12: an archived archive answers 500 to a new release; the bot read it again for 60 seconds, then failed.
+
+    def test_an_archived_archive_takes_nothing_more(self):
+        self.host.repos["acme/acme-archive-001"]["archived"] = True
+        self.host.repo("acme/acme-archive-002", files=())
+        archive, _, _ = self.upload()
+        self.assertEqual(archive, "acme-archive-002")
+        self.assertEqual(self.host.assets("acme-archive-002"), {self.TAG: ["0.1.0.zip"]})
+        self.assertEqual(self.r.time.slept, [])
+
+    def test_the_archive_of_a_package_archived_it_goes_on_in_the_next(self):
+        self.host.add_release("acme/acme-archive-001", self.TAG, ["0.0.1.zip"])
+        self.host.repos["acme/acme-archive-001"]["archived"] = True
+        self.host.repo("acme/acme-archive-002", files=())
+        archive, _, _ = self.r.upload("x/a/b", "0.1.0", {**self.PKG, "archive": "acme-archive-001"})
+        self.assertEqual(archive, "acme-archive-002")
+
+    def test_archived_while_the_run_goes_no_long_wait(self):
+        # The list said not archived; the 500 of the release is read: archived, so the next archive, at once.
+        self.host.repo("acme/acme-archive-002", files=())
+        self.r.CONFIG["archives"] = {"max_packages": 5}
+        self.host.on("POST", r"archive-001/releases$",
+                     lambda m, p, b: self.host.repos["acme/acme-archive-001"].update(archived=True))
+        archive, _, _ = self.upload()
+        self.assertEqual(archive, "acme-archive-002")
+        self.assertEqual(self.r.time.slept, [], "no reading again for 60 seconds")
+
+    def test_archived_and_no_next_the_version_waits(self):
+        self.host.repos["acme/acme-archive-001"]["archived"] = True
+        self.host.can_create = False
+        with self.assertRaises(self.r.ArchiveWait):
+            self.upload()
+        self.assertEqual([i["title"] for i in self.host.issues.values()], ["needs acme-archive-002"])
+        self.assertIn("archived", next(iter(self.host.issues.values()))["body"])
+
     def test_max_packages_counts_only_releases_with_a_zip(self):
         self.r.CONFIG["archives"] = {"max_packages": 2}
         self.host.add_release("acme/acme-archive-001", "x+o+full", ["1.0.0.zip"])

@@ -15,6 +15,7 @@
 - No answer quotes a control or invisible character of the text of the author, from the title or the body of the request too: it shows `?`, as for the values of `maola.toml`. A U+200B inside a name in the title was echoed in `is not a name of the registry` (docs/publish.md).
 - A refusal for control or invisible characters names every distinct one of the field, at most 5 then `and N more`, not the first only: one fix removes them all (docs/publish.md).
 - The note `<N> more tags of <name> wait for the next round of the tags` is said on every request of the package the run tells, also the ones it reconciles and closes, not on its own request only: the requests of one burst read the same (docs/how-it-works.md).
+- An archive archived on the host takes nothing more, as a full one: its `archived` is read from the list of the repositories, and again when the host refuses a release (Forgejo answers 500, not 403). Its packages go on in the last archive, or wait for the next one and the issue for the maintainers says it is archived. The bot no longer reads the release again for 60 seconds and fails (docs/how-it-works.md, "The archives").
 - `tests/test_github.py` and the GitHub flavour of the fake host; `tests/live/run.py` runs its scenarios on `github.com` too (tests/README.md).
 
 ## v0.3.11

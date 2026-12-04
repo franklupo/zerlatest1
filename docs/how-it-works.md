@@ -150,7 +150,10 @@ of this section holds for both.
 
 A release per package, its name with `+` for `/` (`maola+pkg+cli`), a file per version (`0.1.0.zip`). A new package
 goes to the last open archive; a package keeps its archive until that archive closes, then goes on in the last one.
-An archive closes when its zips would pass `max_size_mb`, or when a maintainer writes it in `archives.toml`: when the
+An archive closes when its zips would pass `max_size_mb`, when a maintainer writes it in `archives.toml`, or when it is
+archived on the host (read-only: its `archived` in the list of the repositories, or read again when the host refuses
+a release, Forgejo with a 500): it takes nothing more, at once, with no reading again, and its packages go on in the
+last archive, or wait for the next one as for a full archive. When the
 host refuses a zip, the job fails and a maintainer reads why. `maola.lock` keeps the hash of a version, never its
 address, so the zips can move and no project breaks.
 
