@@ -608,6 +608,107 @@ MAX_AUTHORS, AUTHOR_LONGEST = 20, 200
 # with spaces).
 C_NAME = re.compile(r"[A-Za-z0-9_.+-]+")
 LOCAL_NAME = re.compile(r"local(/[a-z0-9_]+)+")
+# `license` is an SPDX expression (SPDX 2.3, annex D): ids joined by AND and OR, in parentheses, an id with + or
+# WITH an exception, or LicenseRef-<name> for a license that has no id. The ids are the ones of this list, a small
+# copy of the SPDX License List (spdx.org/licenses) with the licenses packages use; an id not here is refused, and
+# LicenseRef-<name> names any other. Ids and exceptions compare without case, the operators are upper case.
+SPDX_IDS = {i.lower(): i for i in """
+0BSD AAL AFL-3.0 AGPL-3.0 AGPL-3.0-only AGPL-3.0-or-later Apache-1.1 Apache-2.0 APSL-2.0 Artistic-1.0 Artistic-2.0
+Beerware BlueOak-1.0.0 BSD-1-Clause BSD-2-Clause BSD-2-Clause-Patent BSD-3-Clause BSD-3-Clause-Clear BSD-4-Clause
+BSL-1.0 bzip2-1.0.6 CC-BY-3.0 CC-BY-4.0 CC-BY-SA-3.0 CC-BY-SA-4.0 CC-BY-NC-4.0 CC-BY-NC-SA-4.0 CC-BY-ND-4.0 CC0-1.0
+CDDL-1.0 CDDL-1.1 CECILL-2.1 CECILL-B CECILL-C curl ECL-2.0 EFL-2.0 EPL-1.0 EPL-2.0 EUPL-1.1 EUPL-1.2 FSFAP FTL
+GFDL-1.3-only GFDL-1.3-or-later GPL-2.0 GPL-2.0-only GPL-2.0-or-later GPL-3.0 GPL-3.0-only GPL-3.0-or-later HPND ICU
+IJG Imlib2 ISC JSON LGPL-2.0-only LGPL-2.0-or-later LGPL-2.1 LGPL-2.1-only LGPL-2.1-or-later LGPL-3.0 LGPL-3.0-only
+LGPL-3.0-or-later libpng-2.0 Libpng LPPL-1.3c MirOS MIT MIT-0 MIT-CMU MPL-1.1 MPL-2.0 MPL-2.0-no-copyleft-exception
+MS-PL MS-RL MulanPSL-2.0 NCSA NTP ODbL-1.0 OFL-1.1 OLDAP-2.8 OpenSSL OSL-3.0 PHP-3.01 PostgreSQL PSF-2.0 Python-2.0
+Ruby SGI-B-2.0 SMLNJ Sleepycat UCL-1.0 Unicode-3.0 Unicode-DFS-2016 Unlicense UPL-1.0 Vim W3C WTFPL X11 Xnet Zlib
+zlib-acknowledgement ZPL-2.1
+""".split()}
+SPDX_EXCEPTIONS = {i.lower(): i for i in """
+Autoconf-exception-3.0 Bison-exception-2.2 Classpath-exception-2.0 eCos-exception-2.0 Font-exception-2.0
+GCC-exception-2.0 GCC-exception-3.1 LLVM-exception Linux-syscall-note OpenJDK-assembly-exception-1.0
+Qt-LGPL-exception-1.1 Swift-exception Universal-FOSS-exception-1.0 WxWindows-exception-3.1
+""".split()}
+LICENSE_REF = re.compile(r"LicenseRef-[A-Za-z0-9.-]+")
+
+
+def spdx_problem(text):
+    # Why the text is not an SPDX expression, or None.
+    tokens = re.findall(r"\(|\)|[^\s()]+", text)
+    at = [0]
+
+    def peek():
+        return tokens[at[0]] if at[0] < len(tokens) else None
+
+    def take():
+        at[0] += 1
+        return tokens[at[0] - 1]
+
+    def simple():
+        token = peek()
+        if token is None:
+            raise ValueError("it ends where a license is expected")
+        if token == "(":
+            take()
+            expression()
+            if peek() != ")":
+                raise ValueError("a `(` is not closed")
+            take()
+            return
+        if token in (")", "AND", "OR", "WITH"):
+            raise ValueError(f"`{token}` where a license is expected")
+        take()
+        if LICENSE_REF.fullmatch(token):
+            return
+        if token.removesuffix("+").lower() not in SPDX_IDS:
+            raise ValueError(f"`{token}` is not an SPDX license id this registry knows: an id of the SPDX License List, "
+                             f"or LicenseRef-<name> for another license")
+        if peek() == "WITH":
+            take()
+            exception = take() if peek() not in (None, "(", ")") else None
+            if exception is None or exception.lower() not in SPDX_EXCEPTIONS:
+                raise ValueError(f"`{exception or ''}` after WITH is not an SPDX exception this registry knows")
+
+    def expression():
+        simple()
+        while peek() in ("AND", "OR"):
+            take()
+            simple()
+
+    try:
+        expression()
+        if peek() is not None:
+            raise ValueError(f"`{peek()}` where AND, OR or the end is expected (the operators are upper case)")
+    except ValueError as why:
+        return str(why)
+    return None
+
+
+def check_license(license):
+    if isinstance(license, str) and license:
+        why = spdx_problem(license)
+        if why:
+            raise Refused(f"`package.license` in maola.toml is not an SPDX expression (`MIT`, `MIT OR Apache-2.0`): {why}")
+
+
+# The addresses of [package] the page links: https only. http only for the host of the registry when it is itself
+# http (a registry for tests on a local machine): never an address that runs a script (javascript:) or reads a file.
+URL_FIELDS = ("homepage", "documentation", "issues")
+
+
+def check_url(where, value):
+    if not isinstance(value, str) or not value:
+        return
+    parts = urllib.parse.urlsplit(value)
+    try:
+        host = parts.hostname
+        user = parts.username
+    except ValueError:
+        host = user = None
+    local = parts.scheme == "http" and FORGE.startswith("http://") and host == HOST
+    if (re.search(r"[\s\x00-\x1f\x7f]", value) or not host or user is not None
+            or (parts.scheme != "https" and not local)):
+        raise Refused(f"`{where}` in maola.toml is not an https:// address")
 
 
 def at_most(where, text, most):
@@ -702,6 +803,11 @@ def check_manifest(manifest):
     for command in table_of_tables(problems, manifest, "tools", ("package", "type")):
         if not COMMAND.fullmatch(command):
             problems.append(Refused(f"the command `{command}` of [tools] has other characters than a-z, 0-9 and -"))
+    problems.check(check_license, package.get("license"))
+    for key in URL_FIELDS:
+        problems.check(check_url, f"package.{key}", package.get(key))
+    if isinstance(package.get("company"), dict):
+        problems.check(check_url, "package.company.url", package["company"].get("url"))
     check_lengths(problems, package)
     check_names(problems, sections, c_libraries)
     return problems, sections

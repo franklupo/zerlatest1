@@ -139,11 +139,11 @@ The `maola.toml` at the root of the folder of the package, at the commit of the 
 | `[package] name` | yes | the registered name, exactly |
 | `[package] version` | yes | the version of the tag |
 | `[package] description` | no | at most 300 characters |
-| `[package] license` | no | an SPDX expression (`MIT`, `MIT OR Apache-2.0`), at most 100 characters |
+| `[package] license` | no | an SPDX expression (`MIT`, `MIT OR Apache-2.0`, `GPL-2.0-or-later WITH Classpath-exception-2.0`), at most 100 characters: below |
 | `[package] keywords` | no | a list of strings: at most 10, each at most 32 characters |
 | `[package] authors` | no | a list of names, or of tables with `name` (the email is never shown): at most 20, each at most 200 characters |
-| `[package] homepage`, `documentation`, `issues` | no | addresses, at most 300 characters each |
-| `[package] company` | no | `{ name, url }`: at most 200 and 300 characters |
+| `[package] homepage`, `documentation`, `issues` | no | `https://` addresses, at most 300 characters each |
+| `[package] company` | no | `{ name, url }`: at most 200 and 300 characters; `url` an `https://` address |
 | `[package] maola_version` | no | the oldest Maola that builds the version, at most 50 characters; shown on the page |
 | `[package] publish` | no | `false` refuses every version |
 | `[dependencies]` | no | each a version of this registry, `"acme.example/lib" = "1.2.0"` or `{ version = "1.2.0" }`; the minimum it needs |
@@ -159,6 +159,16 @@ A dependency of `[dependencies]` is a published version of this registry. A path
 version does not depend on a pre-release.
 
 Every value has the type above, or the version is refused with the field.
+
+`license` is an SPDX expression: license ids joined by `AND` and `OR` (upper case), in parentheses, an id with `+`,
+an id `WITH` an exception, or `LicenseRef-<name>` for a license with no id. The bot knows the ids of a short copy of
+the SPDX License List, the licenses packages use (`SPDX_IDS` and `SPDX_EXCEPTIONS` of `tools/registry.py`: MIT,
+Apache-2.0, the BSD, GPL, LGPL, AGPL, MPL, EPL and Creative Commons licenses, and more); an id not in it is refused,
+and `LicenseRef-<name>` names any other license. Ids compare without case. An empty `license` is no license.
+
+An address (`homepage`, `documentation`, `issues`, `company.url`) starts with `https://`, has a host, no user or
+password, and no space. `http://` is taken only for the host of the registry itself, when the registry is served
+over `http://` (a registry for tests on one machine). An empty address is no address.
 
 ## What is packed
 
@@ -211,6 +221,8 @@ repository: others become links.
 | `<name>` says publish = false | remove `publish = false` |
 | a package with `[patch]` is not published | remove `[patch]` |
 | `<field>` in `maola.toml` is not ...; is over N characters; has N keywords / authors | fix the field, as in the table above |
+| `package.license` in `maola.toml` is not an SPDX expression | write an SPDX expression of known ids, or `LicenseRef-<name>` |
+| `<field>` in `maola.toml` is not an https:// address | write the address with `https://` |
 | `<dep>` has no version; comes from a path without a version | write the minimum version it needs |
 | `<dep>` is not a package of this registry; `<dep> <version>` is not published | publish the dependency first: the bot reads your tag again once it is |
 | `<version>` is stable and depends on the pre-release | depend on a stable version, or publish a pre-release |
