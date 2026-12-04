@@ -170,6 +170,14 @@ version does not depend on a pre-release.
 
 Every value has the type above, or the version is refused with the field.
 
+No string of `maola.toml` (the fields of `[package]`, every keyword, author, `company`, the names, versions and
+licenses of `[c-dependencies]`, the entries of the dependencies and of `[tools]`) holds a control or invisible
+character: a control (tab and newline too), a format character of Unicode (category Cf: the marks that turn text right
+to left, U+202A to U+202E and U+2066 to U+2069, the zero width ones U+200B to U+200F, U+FEFF), or a line or paragraph
+separator (U+2028, U+2029). A page that shows such a value can read as another text. The refusal names the field and
+the character, `` `package.description` in maola.toml has a control or invisible character, U+202E ``, and is listed
+with the other problems of the manifest. Write the value without it: a description is one line.
+
 `license` is an SPDX expression: license ids joined by `AND` and `OR` (upper case), in parentheses, an id with `+`,
 an id `WITH` an exception, or `LicenseRef-<name>` for a license with no id. The bot knows the ids of a short copy of
 the SPDX License List, the licenses packages use (`SPDX_IDS` and `SPDX_EXCEPTIONS` of `tools/registry.py`: MIT,
@@ -234,6 +242,7 @@ repository: others become links.
 | `<name>` says publish = false | remove `publish = false` |
 | a package with `[patch]` is not published | remove `[patch]` |
 | `<field>` in `maola.toml` is not ...; is over N characters; has N keywords / authors | fix the field, as in the table above |
+| `<field>` in `maola.toml` has a control or invisible character, U+XXXX | remove the character from the value |
 | `package.license` in `maola.toml` is not an SPDX expression | write an SPDX expression of known ids, or `LicenseRef-<name>` |
 | `<field>` in `maola.toml` is not an https:// address | write the address with `https://` |
 | `<dep>` has no version; comes from a path without a version | write the minimum version it needs |

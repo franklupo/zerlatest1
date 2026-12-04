@@ -753,16 +753,65 @@ def check_names(problems, sections, c_libraries):
     for section, entries in sections.items():
         for dep, value in entries.items():
             if not valid_name(dep) and not (section == "dev-dependencies" and LOCAL_NAME.fullmatch(dep)):
-                problems.append(Refused(f"`{dep}` in [{section}] is not a name of a package"))
+                problems.append(Refused(f"`{visible(dep)}` in [{section}] is not a name of a package"))
             version = value if isinstance(value, str) else value.get("version", "")
             if re.search(r"\s", version):
-                problems.append(Refused(f"the version of `{dep}` in [{section}] has a space"))
+                problems.append(Refused(f"the version of `{visible(dep)}` in [{section}] has a space"))
     for lib, value in c_libraries.items():
         if not C_NAME.fullmatch(lib):
-            problems.append(Refused(f"`{lib}` in [c-dependencies] is not a name of a C library: A-Z, a-z, 0-9, _, ., + "
+            problems.append(Refused(f"`{visible(lib)}` in [c-dependencies] is not a name of a C library: A-Z, a-z, 0-9, _, ., + "
                                     f"and -"))
         if re.search(r"\s", value.get("version", "")):
-            problems.append(Refused(f"the version of `{lib}` in [c-dependencies] has a space"))
+            problems.append(Refused(f"the version of `{visible(lib)}` in [c-dependencies] has a space"))
+
+
+# The categories of Unicode no value of maola.toml shows: controls (Cc), format characters (Cf: the marks that turn
+# text right to left, U+202A-202E and U+2066-2069, the zero width ones, U+200B-200F, U+FEFF) and the separators of
+# lines and paragraphs. A page that shows such a value can show another text than the one read: a name, an address.
+HIDDEN = ("Cc", "Cf", "Zl", "Zp")
+
+
+def hidden_character(text):
+    # The first character of the text no page should show, as U+XXXX, or None.
+    found = next((c for c in text if unicodedata.category(c) in HIDDEN), None)
+    return None if found is None else f"U+{ord(found):04X}"
+
+
+def visible(text):
+    # A text of the author quoted in an answer, each hidden character a ?: the answer never carries one.
+    return "".join("?" if unicodedata.category(c) in HIDDEN else c for c in text)
+
+
+def check_characters(problems, manifest, package, sections, c_libraries):
+    # Every string of the manifest the bot copies to versions.toml and the page, with its field.
+    values = [(f"package.{key}", package.get(key)) for key in PACKAGE_STRINGS]
+    keywords = package.get("keywords", [])
+    values += [("package.keywords", k) for k in (keywords if isinstance(keywords, list) else [])]
+    authors = package.get("authors", [])
+    for author in authors if isinstance(authors, list) else []:
+        if isinstance(author, dict):
+            values += [(f"package.authors.{key}", value) for key, value in author.items()]
+        else:
+            values.append(("package.authors", author))
+    company = package.get("company", {})
+    if isinstance(company, dict):
+        values += [(f"package.company.{key}", value) for key, value in company.items()]
+    for section, entries in sections.items():
+        for dep, value in entries.items():
+            values += [(f"{section}.{dep}.{key}", v) for key, v in (value.items() if isinstance(value, dict) else
+                                                                     [("version", value)])]
+    for lib, value in c_libraries.items():
+        values.append(("c-dependencies", lib))
+        values += [(f"c-dependencies.{lib}.{key}", v) for key, v in value.items()]
+    for section in ("tools", "dev-tools"):
+        entries = manifest.get(section, {})
+        for command, value in entries.items() if isinstance(entries, dict) else []:
+            values += [(f"{section}.{command}.{key}", v) for key, v in (value.items() if isinstance(value, dict) else [])]
+    for where, value in values:
+        mark = hidden_character(value) if isinstance(value, str) else None
+        if mark:
+            problems.append(Refused(f"`{visible(where)}` in maola.toml has a control or invisible character, {mark}: write it "
+                                    f"without"))
 
 
 def check_manifest(manifest):
@@ -814,6 +863,7 @@ def check_manifest(manifest):
         problems.check(check_url, "package.company.url", package["company"].get("url"))
     check_lengths(problems, package)
     check_names(problems, sections, c_libraries)
+    check_characters(problems, manifest, package, sections, c_libraries)
     return problems, sections
 
 
