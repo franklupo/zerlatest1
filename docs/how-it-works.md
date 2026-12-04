@@ -73,6 +73,12 @@ An archive closes when its zips would pass `max_size_mb`, or when a maintainer w
 host refuses a zip, the job fails and a maintainer reads why. `maola.lock` keeps the hash of a version, never its
 address, so the zips can move and no project breaks.
 
+Runs of the same new package create its release together: the host takes one and answers the others with an error
+(Forgejo a 500, GitHub a 422). Every run that gets an error reads the release again by its tag, with pauses of 1, 2,
+4, 8 and 16 seconds, 60 seconds at most in all, and goes on with it; only a release still missing fails the run. A
+tag names one release on every host (Forgejo and Gitea keep one release per tag, GitHub refuses a second), so two
+releases of one package never exist; two zips of one version in it are handled after the upload: the older stays.
+
 ## The downloads
 
 The host counts them (`download_count` of every zip); `stats.yml` writes the difference with the night before. The

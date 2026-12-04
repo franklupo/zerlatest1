@@ -3,6 +3,10 @@
 
 # Changelog
 
+## v0.3.6
+
+- Runs of the same new package that create its release together no longer fail: on any error of the host (Forgejo answers 500 to all but one) the release is read again by its tag, with pauses that double, 60 seconds at most, and the run goes on with it. Only a release still missing fails the run. A tag names one release on every host, so there is no second release to clean up.
+
 ## v0.3.5
 
 - A `register` of a name that exists is refused, `already registered`, whoever asks, its owner too: a register never binds a name to another folder or repository. To move a package, its owner opens an issue for the maintainers; a maintainer who changes `directory` or `repository` by hand removes `[refused]` and `[failed]` of its `versions.toml` in the same commit (docs/publish.md, "Move a package").

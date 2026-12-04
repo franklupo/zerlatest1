@@ -7,7 +7,7 @@
 #   scan [name]     finds the new tags of the registered packages and publishes them
 #   update          opens a pull request with the newest version of Zerla
 #   index           writes the branch "pages": config.json, search.json, index/<name>.json
-import datetime, hashlib, http.client, io, ipaddress, shutil, json, os, re, socket, ssl, subprocess, sys, tempfile, threading, tomllib, unicodedata, urllib.error, urllib.parse, urllib.request, zipfile
+import datetime, hashlib, http.client, io, ipaddress, shutil, json, os, re, socket, ssl, subprocess, sys, tempfile, threading, time, tomllib, unicodedata, urllib.error, urllib.parse, urllib.request, zipfile
 
 # Where the registry runs: from the workflow (github.server_url, github.repository), the same on GitHub, Forgejo
 # and Gitea; what it is: zerla.toml at the root, the only file to write after the clone.
@@ -811,8 +811,7 @@ def upload(name, version, package):
         archive = current_archive(len(data))  # the release of the package is full: the same release in the last archive
         release = release_of(archive, name)
     if release is None:
-        release = api("POST", f"/repos/{ORG}/{archive}/releases",
-                      {"tag_name": name.replace("/", "+"), "target_commitish": "main", "name": name, "body": ""})
+        release = new_release(archive, name)
     boundary = "zerla" + hashlib.sha256(data).hexdigest()[:16]
     body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"attachment\"; filename=\"{asset_name}\"\r\n"
             f"Content-Type: application/zip\r\n\r\n").encode() + data + f"\r\n--{boundary}--\r\n".encode()
@@ -824,6 +823,37 @@ def upload(name, version, package):
     # The address of the release, not of the attachment: the one a mirror or another storage can keep the same.
     url = f"{FORGE}/{ORG}/{archive}/releases/download/{tag}/{asset_name}"
     return archive, url, one_asset(archive, release, asset_name, mine, package["_hash"], data)
+
+
+# The pauses before the release of a package is read again, after its creation failed: within TIMEOUT in all.
+RELEASE_PAUSES = (1, 2, 4, 8, 16)
+
+
+def new_release(archive, name):
+    # Runs of the same new package create its release together: the host takes one and answers the others with an
+    # error (Forgejo a 500, GitHub a 422 "already_exists"). On any error the release is read again by its tag, after
+    # a pause that doubles, for TIMEOUT seconds at most: there now, it is the release of this run too; still missing,
+    # the run fails with the error of the host. A tag names one release on every host (Forgejo and Gitea keep one
+    # release per tag in a repository, GitHub refuses a second): two releases of one package never exist, so there is
+    # nothing to clean up, unlike two assets of one name (one_asset).
+    try:
+        return api("POST", f"/repos/{ORG}/{archive}/releases",
+                   {"tag_name": name.replace("/", "+"), "target_commitish": "main", "name": name, "body": ""})
+    except Exception as error:
+        refused = error
+    deadline = time.monotonic() + TIMEOUT
+    for pause in RELEASE_PAUSES:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            break
+        time.sleep(min(pause, left))
+        try:
+            release = release_of(archive, name)
+        except Exception:
+            release = None  # the host is still busy: the next pause, while time is left
+        if release is not None:
+            return release
+    raise RuntimeError(f"the release of {name} in {archive} cannot be created, nor read after: {failure(refused)}")
 
 
 def asset_bytes(archive, release, asset):
