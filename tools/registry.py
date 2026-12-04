@@ -1126,8 +1126,9 @@ def tell_maintainers(need, wrong, close):
             set_label(created["number"], ARCHIVE_LABEL, True, [])
         elif found.get("body") != body or found.get("title") != title:
             api("PATCH", f"/repos/{ORG}/{REGISTRY}/issues/{found['number']}", {"title": title, "body": body})
+            # Two runs that update the issue together say it once: the note goes through the dedup of comment().
             note = f"updated: {title}" + (f"\n\nFor {mentions}." if mentions else "")
-            api("POST", f"/repos/{ORG}/{REGISTRY}/issues/{found['number']}/comments", {"body": note})
+            comment(found["number"], note, close=False, fence=False, last=True)
     except Exception as error:
         ERRORS.append(f"the issue for the maintainers is not written: {failure(error)}")
 
@@ -2496,15 +2497,18 @@ def fenced(text):
     return f"{fence}text\n{text}\n{fence}"
 
 
-def comment(number, text, close):
+def comment(number, text, close, fence=True, last=False):
     # The state of the issue is read again right before the answer: a run of another request may have closed it
     # meanwhile (it published the same version), and then this run says nothing. The same text is never said twice.
+    # fence: False for a text of the bot alone, whose mentions must reach the maintainers. last: the text is not
+    # said when it is the last comment of the bot, so it may be said again after another.
     found = api("GET", f"/repos/{ORG}/{REGISTRY}/issues/{number}")
     if found and found.get("state") == "closed":
         print(f"issue {number} was closed by another run: nothing to say")
         return False
-    body = fenced(text)
-    if not any(c.get("body") == body for c in comments(number)):
+    body = fenced(text) if fence else text
+    said = comments(number)
+    if not any(c.get("body") == body for c in (said[-1:] if last else said)):
         api("POST", f"/repos/{ORG}/{REGISTRY}/issues/{number}/comments", {"body": body})
     if close:
         api("PATCH", f"/repos/{ORG}/{REGISTRY}/issues/{number}", {"state": "closed"})

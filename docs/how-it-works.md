@@ -109,7 +109,7 @@ The next archive is made before it is needed: when the open archive (the newest 
 archive after the open one is a spare: a new package goes there once the open one takes no more. The permission to
 create repositories is optional. When the host refuses it (401, 403), the bot opens one issue for the maintainers,
 `needs <name>-archive-NNN`, labelled `archive needed` and marked in its body; it mentions `maintainers` of
-`[registry]`, is updated with a comment when what it says changes, and the round closes it once the repository
+`[registry]`, is updated with a comment when what it says changes (said once, also by two runs together), and the round closes it once the repository
 exists (docs/setup.md, "The archives by hand"). Any other error of the host on a create is an error of the job, as
 before. A repository with the name of an archive is used only when it holds a README at most (`LICENSE` and
 `.gitignore` too), on branch `main`, or only releases of Zerla; anything else under that name is named in the issue
