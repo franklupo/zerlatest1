@@ -2404,7 +2404,16 @@ def update():
             sections.append("## " + part.strip())
     body = (f"Zerla {current} to {latest}, from {source}.\n\n" + "\n\n".join(sections) +
             "\n\nMerging it changes `tools/` and `site/`: `scan.yml` writes the site again.")
-    api("POST", f"/repos/{ORG}/{REGISTRY}/pulls", {"head": branch, "base": "main", "title": f"Zerla {latest}", "body": body})
+    try:
+        api("POST", f"/repos/{ORG}/{REGISTRY}/pulls", {"head": branch, "base": "main", "title": f"Zerla {latest}",
+                                                        "body": body})
+    except HostError:
+        # Two runs of update together (Forgejo runs them in parallel): the other opened it, and the host refuses a
+        # second pull request of the same branch. Any other refusal stays an error.
+        if any(p["head"]["ref"] == branch for p in api("GET", f"/repos/{ORG}/{REGISTRY}/pulls?state=open&limit=50") or []):
+            print(f"Zerla {latest}: the pull request was opened by another run")
+            return
+        raise
     print(f"Zerla {latest}: pull request opened")
 
 

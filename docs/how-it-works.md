@@ -47,6 +47,23 @@ group `pages` of `scan.yml` and `stats.yml` is not the cause: requests have no g
 running. Nothing is lost: the next request writes the site and reads its package, the next round reads every tag.
 On GitHub a schedule may start late under load, never because of a push.
 
+### Runs in parallel
+
+On Forgejo a `concurrency:` group does not queue runs (seen on the test host, December 2026): runs of `scan.yml`
+and `stats.yml`, both in the group `pages`, ran at the same time, and a run that joined the group could cancel one
+that was running. GitHub queues them, one waiting run per group. The bot does not count on the group, and
+`request.yml` has none: every branch it writes is safe when runs write it together.
+
+| Branch | When two runs write it together |
+|---|---|
+| `main` | the commit goes on top of `main`, 5 tries. A `register` is rebased and checked again (the same name, a name that starts the other, the same folder). The versions of a package and a change of its `package.toml` are written again over `main` as it is now, entry by entry, never by a rebase that conflicts; the same change made by the other run leaves nothing to commit. A change of `archives.toml` that does not reach `main` is made again by the next round |
+| `pages` | pushed only over the commit the run read; the run that loses reads it again and stops when it is written from a `main` that holds its own, 3 tries |
+| `stats` | the run that loses reads the branch again and writes its totals over it, 5 tries; the same totals leave nothing to write, and the run ends well |
+| `zerla-<tag>` (`update.yml`) | the same merge pushed again; a pull request already opened by the other run is taken, and the run ends well |
+
+A round cancelled this way loses nothing: the run that cancelled it is a round too, and the next one reads every
+tag.
+
 ## What a registry holds
 
 | Where | What |
