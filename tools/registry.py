@@ -17,6 +17,24 @@ ORG, REGISTRY = os.environ["REGISTRY_REPOSITORY"].split("/")
 with open(os.path.join(os.getcwd(), "zerla.toml"), "rb") as config_file:
     CONFIG = tomllib.load(config_file)
 PAGES = CONFIG["registry"]["pages"].rstrip("/")
+# The API the bot speaks: GitHub on github.com and on GitHub Enterprise Cloud (<name>.ghe.com); a GitHub Enterprise
+# Server is named by `api = "github"` in [registry] of zerla.toml, since its address says nothing. Anywhere else the
+# API of Forgejo and Gitea, /api/v1.
+FORGE_HOST = (urllib.parse.urlparse(FORGE).hostname or "").lower()
+API_KIND = CONFIG["registry"].get("api") or (
+    "github" if FORGE_HOST == "github.com" or FORGE_HOST.endswith(".ghe.com") else "forgejo")
+if API_KIND not in ("github", "forgejo", "gitea"):
+    raise SystemExit(f"zerla.toml: `api` of [registry] is \"github\", \"forgejo\" or \"gitea\", not {API_KIND!r}")
+GITHUB = API_KIND == "github"
+# The address of the API, and of the uploads of GitHub (a release gives its own upload_url, this is the fallback).
+if not GITHUB:
+    API = UPLOADS = FORGE + "/api/v1"
+elif FORGE_HOST == "github.com":
+    API, UPLOADS = "https://api.github.com", "https://uploads.github.com"
+elif FORGE_HOST.endswith(".ghe.com"):
+    API, UPLOADS = f"https://api.{FORGE_HOST}", f"https://uploads.{FORGE_HOST}"
+else:
+    API, UPLOADS = FORGE + "/api/v3", FORGE + "/api/uploads"
 # The archives: <name>-archive-001, 002, ...; their limits in zerla.toml, the closed ones in archives.toml. A package
 # keeps the archive of its first version, until its release has RELEASE_FILES versions or the archive closes.
 ARCHIVE_PREFIX = CONFIG["registry"]["name"] + "-archive-"
@@ -123,7 +141,9 @@ class SameHost(urllib.request.HTTPRedirectHandler):
     # an object storage behind a download (SERVE_DIRECT of Forgejo and Gitea) never receives it.
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
-        if new is not None and not newurl.startswith(FORGE + "/"):
+        # On GitHub the API and the uploads have hosts of their own: the token follows there too, never to the storage
+        # of a zip (objects.githubusercontent.com).
+        if new is not None and not newurl.startswith((FORGE + "/", API + "/", UPLOADS + "/")):
             new.remove_header("Authorization")
         return new
 
@@ -170,12 +190,27 @@ def read_capped(response, most):
         chunks.append(chunk)
 
 
+class Answer(bytes):
+    # The bytes of an answer with its headers: GitHub says there the next page of a list (Link) and its rate limits.
+    headers = {}
+
+
+def header(headers, name):
+    # A header of an answer or of an error, in any case: a dict of a test or the HTTPMessage of urllib.
+    for key, value in (headers or {}).items():
+        if key.lower() == name.lower():
+            return value
+    return None
+
+
 def fetch(request, most, opener=OPENER):
     # The bytes of an answer: at most `most`, and TIMEOUT seconds in all, not per packet.
     def work():
         try:
             with opener.open(request, timeout=TIMEOUT) as response:
-                return read_capped(response, most)
+                found = Answer(read_capped(response, most))
+                found.headers = response.headers
+                return found
         except urllib.error.HTTPError as error:
             # The start of the error, read here, inside the deadline: api() quotes it.
             try:
@@ -186,9 +221,17 @@ def fetch(request, most, opener=OPENER):
     return in_time(work)
 
 
-def forge_request(url):
+def host_headers(accept=None):
+    # The headers of a call of the API: the token, and on GitHub the media type and the version of its REST API.
+    if GITHUB:
+        return {"Authorization": "Bearer " + TOKEN, "Accept": accept or "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "zerla-bot"}
+    return {"Authorization": "token " + TOKEN}
+
+
+def forge_request(url, accept=None):
     # A read of the host of the registry, with the token.
-    return urllib.request.Request(url, headers={"Authorization": "token " + TOKEN})
+    return urllib.request.Request(url, headers=host_headers(accept))
 
 
 class HostError(RuntimeError):
@@ -198,36 +241,104 @@ class HostError(RuntimeError):
         self.code = code
 
 
-def api(method, path, body=None, raw=None, content_type="application/json"):
+def api(method, path, body=None, raw=None, content_type="application/json", with_headers=False):
+    # path: from the root of the API, or a whole address (a page of a Link, the upload_url of GitHub). with_headers:
+    # the value and the headers of the answer.
     data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
-    request = urllib.request.Request(FORGE + "/api/v1" + path, data=data, method=method)
-    request.add_header("Authorization", "token " + TOKEN)
+    url = path if path.startswith(("https://", "http://")) else API + path
+    request = urllib.request.Request(url, data=data, method=method)
+    for key, value in host_headers().items():
+        request.add_header(key, value)
     if data is not None:
         request.add_header("Content-Type", content_type)
     # A read is asked once more, after a pause, when the host is slow or fails inside (a timeout, a 5xx): under a
-    # burst of runs a host answers late now and then, and a read changes nothing. A write is never sent twice.
-    for attempt in (1, 2):
+    # burst of runs a host answers late now and then, and a read changes nothing. A write is never sent twice, but
+    # for a rate limit of GitHub, which refuses the call before it does anything.
+    attempt, limited = 1, 0
+    while True:
         try:
             text = fetch(request, API_MAX)
-            return json.loads(text) if text else None
+            value = json.loads(text) if text else None
+            return (value, getattr(text, "headers", None) or {}) if with_headers else value
         except urllib.error.HTTPError as error:
             if error.code == 404 and method == "GET":
-                return None
-            if method == "GET" and error.code >= 500 and attempt == 1:
-                time.sleep(READ_PAUSE)
-                continue
+                return (None, {}) if with_headers else None
             # The start of the answer as text, never b'...': a refusal quotes it to the author.
             start = getattr(error, "start", b"") or b""
             text = start.decode("utf-8", "replace") if isinstance(start, bytes) else str(start)
+            wait = rate_limit_wait(error, text)
+            if wait is not None:
+                if limited < RATE_TRIES and wait <= RATE_WAIT:
+                    limited += 1
+                    print(f"note: the host limits the calls of the bot, {method} {path} waits {wait:g} seconds")
+                    time.sleep(wait)
+                    continue
+                raise HostError(f"{method} {path}: {error.code} the host limits the calls of the bot for "
+                                f"{wait:g} more seconds, past the {RATE_WAIT} the bot waits: {text.strip()}",
+                                error.code)
+            if method == "GET" and error.code >= 500 and attempt == 1:
+                attempt = 2
+                time.sleep(READ_PAUSE)
+                continue
             raise HostError(f"{method} {path}: {error.code} {text.strip()}", error.code)
         except (TimeoutError, urllib.error.URLError) as error:
             if not timed_out(error) or method != "GET" or attempt == 2:
                 raise
+            attempt = 2
             time.sleep(READ_PAUSE)
 
 
 # The pause before a read of the host is asked again: a host under load gets a moment before the second try.
 READ_PAUSE = 5
+# A rate limit of GitHub (403 or 429): the call waits what the host says, at most RATE_WAIT seconds each time and
+# RATE_TRIES times, then fails with the time it would still have to wait; the next round tries again.
+RATE_WAIT = 300
+RATE_TRIES = 3
+
+
+def rate_limit_wait(error, text):
+    # The seconds GitHub asks to wait before the call, or None when the error is not a rate limit. A 403 is a rate
+    # limit only with its headers or its message: else it is a refusal of a permission.
+    if not GITHUB or error.code not in (403, 429):
+        return None
+    headers = getattr(error, "headers", None) or {}
+    after = header(headers, "retry-after")
+    if after is not None and str(after).strip().isdigit():
+        return max(1.0, float(after))
+    reset = header(headers, "x-ratelimit-reset")
+    if str(header(headers, "x-ratelimit-remaining")) == "0" and reset is not None and str(reset).strip().isdigit():
+        return max(1.0, float(reset) - time.time() + 1)
+    if error.code == 429 or "rate limit" in text.lower():
+        return 60.0  # GitHub: with no header, wait at least a minute
+    return None
+
+
+def api_list(path):
+    # Every item of a list of the host, page after page, read as they are used: a caller that finds what it looks
+    # for stops there. Forgejo and Gitea: limit and page, until a page is short. GitHub: per_page, then the next page
+    # its Link header names, until it names none.
+    sep = "&" if "?" in path else "?"
+    if not GITHUB:
+        page = 1
+        while True:
+            batch = api("GET", f"{path}{sep}limit=50&page={page}") or []
+            yield from batch
+            if len(batch) < 50:
+                return
+            page += 1
+    url = f"{path}{sep}per_page=100"
+    while url:
+        batch, headers = api("GET", url, with_headers=True)
+        yield from batch or []
+        url = next_page(headers)
+
+
+def next_page(headers):
+    # The next page a Link header names, only on the API itself: the token goes nowhere else.
+    found = re.search(r'<([^>]+)>\s*;\s*rel="next"', header(headers, "link") or "")
+    if found and not found[1].startswith(API + "/"):
+        raise RuntimeError(f"the next page of a list is not on {API}: {cut(found[1], 100)}")
+    return found[1] if found else None
 
 
 def timed_out(error):
@@ -955,26 +1066,40 @@ ARCHIVE_INFO = {}
 
 
 def archives():
-    found, page = [], 1
-    while True:
-        batch = api("GET", f"/orgs/{ORG}/repos?limit=50&page={page}") or []
-        for r in batch:
-            if re.fullmatch(ARCHIVE_PREFIX + r"\d{3}", r["name"]):
-                found.append(r["name"])
-                ARCHIVE_INFO[r["name"]] = r
-        if len(batch) < 50:
-            return sorted(found)
-        page += 1
+    found = []
+    for r in api_list(owner_repos()):
+        if re.fullmatch(ARCHIVE_PREFIX + r"\d{3}", r["name"]):
+            found.append(r["name"])
+            ARCHIVE_INFO[r["name"]] = r
+    return sorted(found)
+
+
+# The owner of the registry on GitHub: "Organization" or "User", read once.
+OWNER = {}
+
+
+def owner_is_org():
+    # Forgejo and Gitea: the registry belongs to an organization, as before. GitHub: the type of the account, so a
+    # registry of a user account lists and creates its archives as that user.
+    if not GITHUB:
+        return True
+    if "type" not in OWNER:
+        OWNER["type"] = (api("GET", f"/users/{urllib.parse.quote(ORG)}") or {}).get("type", "Organization")
+    return OWNER["type"] == "Organization"
+
+
+def owner_repos():
+    # The list of the repositories of the owner: of the organization; of a user account, every one of its own when the
+    # token is that user's (private ones too), else its public ones.
+    if owner_is_org():
+        return f"/orgs/{ORG}/repos"
+    if bot_login().lower() == ORG.lower():
+        return "/user/repos?affiliation=owner"
+    return f"/users/{urllib.parse.quote(ORG)}/repos?type=owner"
 
 
 def releases(archive):
-    found, page = [], 1
-    while True:
-        batch = api("GET", f"/repos/{ORG}/{archive}/releases?limit=50&page={page}") or []
-        found += batch
-        if len(batch) < 50:
-            return found
-        page += 1
+    return list(api_list(f"/repos/{ORG}/{archive}/releases"))
 
 
 def settings():
@@ -1053,11 +1178,14 @@ def archive_problem(archive, found):
     info = ARCHIVE_INFO.get(archive) or api("GET", f"/repos/{ORG}/{archive}")
     if info is None:
         return "the bot cannot read it: give the team of the bot Write on it"
-    if info.get("empty"):
+    # GitHub has no `empty`: the contents of an empty repository are a 404 ("This repository is empty").
+    files = api("GET", f"/repos/{ORG}/{archive}/contents") if GITHUB else None
+    if info.get("empty") or (GITHUB and files is None):
         return "it has no commit: create it with a README, so a release has a commit to point to"
     if info.get("default_branch") not in (None, "main"):
         return f"its default branch is {info.get('default_branch')}, an archive has main"
-    files = api("GET", f"/repos/{ORG}/{archive}/contents") or []
+    if not GITHUB:
+        files = api("GET", f"/repos/{ORG}/{archive}/contents") or []
     other = sorted(f.get("name", "") for f in files if f.get("name") not in ARCHIVE_FILES)
     return f"it holds files that are not of an archive: {', '.join(other[:5])}" if other else None
 
@@ -1137,11 +1265,19 @@ def make_next(line, why):
     name = next_name(line)
     if name not in REFUSED_CREATE:
         try:
-            api("POST", f"/orgs/{ORG}/repos", {"name": name, "auto_init": True, "default_branch": "main",
-                                               "description": "The archives of Zerla: one release per package, one "
-                                                              "zip per version"})
+            description = "The archives of Zerla: one release per package, one zip per version"
+            if GITHUB:
+                # GitHub takes the default branch from the settings of the owner, main unless changed; a user
+                # account creates its repositories at /user/repos, with its own token.
+                api("POST", f"/orgs/{ORG}/repos" if owner_is_org() else "/user/repos",
+                    {"name": name, "auto_init": True, "description": description})
+            else:
+                api("POST", f"/orgs/{ORG}/repos", {"name": name, "auto_init": True, "default_branch": "main",
+                                                   "description": description})
             return None
         except HostError as error:
+            # 401 and 403: no permission to create repositories (GitHub: "Resource not accessible by integration"
+            # for the token of a workflow). GitHub answers a name already taken with 422, Forgejo with 409.
             if error.code not in (401, 403):
                 if made_meanwhile(name):
                     return None
@@ -1190,23 +1326,44 @@ def maintainers():
 
 def bot_login():
     if "login" not in BOT:
-        BOT["login"] = (api("GET", "/user") or {}).get("login", "")
+        try:
+            BOT["login"] = (api("GET", "/user") or {}).get("login", "")
+        except HostError as error:
+            # The token of a GitHub workflow (GITHUB_TOKEN) is no user: GET /user is a 403, and its comments are
+            # written by github-actions[bot].
+            if not GITHUB or error.code != 403:
+                raise
+            BOT["login"] = GITHUB_ACTIONS
     if not BOT["login"]:
         raise RuntimeError("the bot cannot read its own account (GET /user, scope read:user)")
     return BOT["login"]
 
 
+GITHUB_ACTIONS = "github-actions[bot]"
+
+
+def issues_path(state, labels="", creator=""):
+    # The issues of the registry: Forgejo and Gitea filter out the pull requests with type=issues and name the author
+    # created_by; GitHub lists the pull requests too (issue_list drops them) and names the author creator.
+    query = f"state={state}" + ("" if GITHUB else "&type=issues")
+    if labels:
+        query += f"&labels={urllib.parse.quote(labels)}"
+    if creator:
+        query += f"&{'creator' if GITHUB else 'created_by'}={urllib.parse.quote(creator)}"
+    return f"/repos/{ORG}/{REGISTRY}/issues?{query}"
+
+
+def issue_list(state, labels="", creator=""):
+    return (i for i in api_list(issues_path(state, labels, creator)) if "pull_request" not in i)
+
+
 def archive_issue():
     # The open issue the bot wrote for the maintainers, or None: its mark, and its author the bot.
-    me, page = bot_login(), 1
-    while True:
-        batch = api("GET", f"/repos/{ORG}/{REGISTRY}/issues?state=open&type=issues&limit=50&page={page}") or []
-        for item in batch:
-            if ARCHIVE_MARK in (item.get("body") or "") and (item.get("user") or {}).get("login") == me:
-                return item
-        if len(batch) < 50:
-            return None
-        page += 1
+    me = bot_login()
+    for item in issue_list("open"):
+        if ARCHIVE_MARK in (item.get("body") or "") and (item.get("user") or {}).get("login") == me:
+            return item
+    return None
 
 
 def tell_maintainers(need, wrong, close):
@@ -1249,28 +1406,37 @@ def tell_maintainers(need, wrong, close):
         ERRORS.append(f"the issue for the maintainers is not written: {failure(error)}")
 
 
+def find_label(name):
+    return next((l["id"] for l in api_list(f"/repos/{ORG}/{REGISTRY}/labels") if l.get("name") == name), None)
+
+
 def label_id(name):
-    page = 1
-    while True:
-        batch = api("GET", f"/repos/{ORG}/{REGISTRY}/labels?limit=50&page={page}") or []
-        found = next((l["id"] for l in batch if l.get("name") == name), None)
-        if found is not None:
-            return found
-        if len(batch) < 50:
-            break
-        page += 1
-    return api("POST", f"/repos/{ORG}/{REGISTRY}/labels", {"name": name, "color": LABEL_COLORS[name]})["id"]
+    found = find_label(name)
+    if found is not None:
+        return found
+    # GitHub writes a color without # and answers 422 already_exists to a label another run created meanwhile.
+    color = LABEL_COLORS[name].lstrip("#") if GITHUB else LABEL_COLORS[name]
+    try:
+        return api("POST", f"/repos/{ORG}/{REGISTRY}/labels", {"name": name, "color": color})["id"]
+    except HostError as error:
+        found = find_label(name) if error.code in (409, 422) else None
+        if found is None:
+            raise
+        return found
 
 
 def set_label(number, name, on, labels=None):
-    # Puts the label on the issue, or takes it off. labels: those the issue has, None to read them.
+    # Puts the label on the issue, or takes it off. labels: those the issue has, None to read them. Forgejo and Gitea
+    # name a label by its id, GitHub by its name.
     if labels is None:
         labels = (api("GET", f"/repos/{ORG}/{REGISTRY}/issues/{number}") or {}).get("labels") or []
     there = next((l for l in labels if l.get("name") == name), None)
     if on and not there:
-        api("POST", f"/repos/{ORG}/{REGISTRY}/issues/{number}/labels", {"labels": [label_id(name)]})
+        found = label_id(name)
+        api("POST", f"/repos/{ORG}/{REGISTRY}/issues/{number}/labels", {"labels": [name if GITHUB else found]})
     elif not on and there:
-        api("DELETE", f"/repos/{ORG}/{REGISTRY}/issues/{number}/labels/{there['id']}")
+        which = urllib.parse.quote(name, safe="") if GITHUB else there["id"]
+        api("DELETE", f"/repos/{ORG}/{REGISTRY}/issues/{number}/labels/{which}")
 
 
 def release_of(archive, name):
@@ -1318,15 +1484,19 @@ def upload(name, version, package):
             drop_release(other, found)
     if release is None:
         release = new_release(archive, name)
-    boundary = "zerla" + hashlib.sha256(data).hexdigest()[:16]
-    body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"attachment\"; filename=\"{asset_name}\"\r\n"
-            f"Content-Type: application/zip\r\n\r\n").encode() + data + f"\r\n--{boundary}--\r\n".encode()
     # A refused upload fails the job, and the host mails the maintainers: an error code does not say whether the
     # archive is full, so a maintainer reads it and closes the archive in archives.toml. The tag stays, and the next
     # round of the tags publishes the version in the new archive.
     try:
-        mine = api("POST", f"/repos/{ORG}/{archive}/releases/{release['id']}/assets?name={asset_name}", raw=body,
-                   content_type=f"multipart/form-data; boundary={boundary}") or {}
+        if GITHUB:
+            kept = github_upload(archive, release, asset_name, data, package["_hash"])
+            return archive, f"{FORGE}/{ORG}/{archive}/releases/download/{tag}/{asset_name}", kept
+        else:
+            boundary = "zerla" + hashlib.sha256(data).hexdigest()[:16]
+            body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"attachment\"; filename=\"{asset_name}\"\r\n"
+                    f"Content-Type: application/zip\r\n\r\n").encode() + data + f"\r\n--{boundary}--\r\n".encode()
+            mine = api("POST", f"/repos/{ORG}/{archive}/releases/{release['id']}/assets?name={asset_name}", raw=body,
+                       content_type=f"multipart/form-data; boundary={boundary}") or {}
     except Exception:
         # The release this run made, with no zip in it (the upload timed out, the host refused it): it goes, so the
         # next try, maybe in another archive, leaves no empty release behind. One that holds a zip stays.
@@ -1342,6 +1512,48 @@ def upload(name, version, package):
 RELEASE_PAUSES = (1, 2, 4, 8, 16)
 # The ids of the releases this run made: only these are deleted when the upload of their zip fails.
 CREATED_RELEASES = set()
+
+
+def github_upload(archive, release, asset_name, data, files_hash):
+    # The zip to the upload host of GitHub, the bytes as they are (no form), at the upload_url of the release. GitHub
+    # keeps one asset per name: a second upload of the name is a 422 already_exists, so two runs of one version never
+    # leave two assets. The run that gets it reads the asset of the other: the same files, it is taken; other files,
+    # this run fails, and the next read compares the files. An asset the other run left half uploaded (state not
+    # "uploaded") is deleted, and the next round uploads again. Returns the bytes kept.
+    target = (release.get("upload_url") or
+              f"{UPLOADS}/repos/{ORG}/{archive}/releases/{release['id']}/assets").split("{")[0]
+    try:
+        api("POST", f"{target}?name={urllib.parse.quote(asset_name)}", raw=data, content_type="application/zip")
+        return data
+    except HostError as error:
+        if error.code != 422:
+            raise
+        refused = error
+    other = next((a for a in release_assets(archive, release) if a.get("name") == asset_name), None)
+    if other is None:
+        raise refused
+    if other.get("state", "uploaded") != "uploaded":
+        api("DELETE", asset_path(archive, release, other["id"]))
+        raise RuntimeError(f"{asset_name} was left half uploaded ({other.get('state')}): it is deleted, the next "
+                           f"round uploads it again")
+    kept = asset_bytes(archive, release, other)
+    if zip_hash(kept) != files_hash:
+        raise RuntimeError(f"{asset_name} was uploaded by another run with other files at the same time: the next "
+                           f"read compares the files")
+    return kept
+
+
+def release_assets(archive, release):
+    # The assets of a release: GitHub gives them by pages of at most 100 (a release holds up to 1000).
+    path = f"/repos/{ORG}/{archive}/releases/{release['id']}/assets"
+    return list(api_list(path)) if GITHUB else api("GET", path) or []
+
+
+def asset_path(archive, release, asset_id):
+    # Forgejo and Gitea name an asset under its release, GitHub under the releases of the repository.
+    if GITHUB:
+        return f"/repos/{ORG}/{archive}/releases/assets/{asset_id}"
+    return f"/repos/{ORG}/{archive}/releases/{release['id']}/assets/{asset_id}"
 
 
 def drop_release(archive, release):
@@ -1364,9 +1576,11 @@ def new_release(archive, name):
     # the run fails with the error of the host. A tag names one release on every host (Forgejo and Gitea keep one
     # release per tag in a repository, GitHub refuses a second): two releases of one package never exist, so there is
     # nothing to clean up, unlike two assets of one name (one_asset).
+    body = {"tag_name": name.replace("/", "+"), "target_commitish": "main", "name": name, "body": ""}
+    if GITHUB:
+        body["make_latest"] = "false"  # the release of a package is never "Latest" of the repository
     try:
-        made = api("POST", f"/repos/{ORG}/{archive}/releases",
-                   {"tag_name": name.replace("/", "+"), "target_commitish": "main", "name": name, "body": ""})
+        made = api("POST", f"/repos/{ORG}/{archive}/releases", body)
         if isinstance(made, dict) and made.get("id") is not None:
             CREATED_RELEASES.add(made["id"])
         return made
@@ -1389,16 +1603,22 @@ def new_release(archive, name):
 
 def asset_bytes(archive, release, asset):
     # The bytes of one attachment, by its own address (/attachments/<uuid>): the address of the release names a file,
-    # and with two of one name the host serves either.
-    url = f"{FORGE}/attachments/{asset['uuid']}" if asset.get("uuid") else asset.get("browser_download_url") or (
-        f"{FORGE}/{ORG}/{archive}/releases/download/{urllib.parse.quote(release['tag_name'], safe='+')}/{asset['name']}")
+    # and with two of one name the host serves either. GitHub: the asset by its id in the API, as application/
+    # octet-stream, a private repository too; the redirect to its storage goes without the token (SameHost).
+    accept = None
+    if GITHUB and asset.get("id") is not None:
+        url, accept = f"{API}/repos/{ORG}/{archive}/releases/assets/{asset['id']}", "application/octet-stream"
+    else:
+        url = f"{FORGE}/attachments/{asset['uuid']}" if asset.get("uuid") else asset.get("browser_download_url") or (
+            f"{FORGE}/{ORG}/{archive}/releases/download/{urllib.parse.quote(release['tag_name'], safe='+')}/"
+            f"{asset['name']}")
     try:
-        return fetch(forge_request(url), 2 * MAX_ARCHIVE)
+        return fetch(forge_request(url, accept), 2 * MAX_ARCHIVE)
     except (TimeoutError, urllib.error.URLError) as error:
         if not timed_out(error) or isinstance(error, urllib.error.HTTPError):
             raise
         time.sleep(READ_PAUSE)  # a read: asked once more after a pause, as api() does
-        return fetch(forge_request(url), 2 * MAX_ARCHIVE)
+        return fetch(forge_request(url, accept), 2 * MAX_ARCHIVE)
 
 
 def one_asset(archive, release, asset_name, mine, files_hash, data):
@@ -1408,12 +1628,12 @@ def one_asset(archive, release, asset_name, mine, files_hash, data):
     # fails, and the next read compares the files. The older one is the lower id: the run that uploaded it keeps it.
     if "id" not in mine:
         return data
-    assets = api("GET", f"/repos/{ORG}/{archive}/releases/{release['id']}/assets") or []
+    assets = release_assets(archive, release)
     older = sorted((a for a in assets if a["name"] == asset_name and a["id"] < mine["id"]), key=lambda a: a["id"])
     if not older:
         return data
     kept = asset_bytes(archive, release, older[0])
-    api("DELETE", f"/repos/{ORG}/{archive}/releases/{release['id']}/assets/{mine['id']}")
+    api("DELETE", asset_path(archive, release, mine["id"]))
     if zip_hash(kept) != files_hash:
         raise RuntimeError(f"{asset_name} was uploaded by another run with other files at the same time: this upload is "
                            f"deleted, the next read compares the files")
@@ -2033,18 +2253,13 @@ def register_commit(name, number):
 
 def waiting_closed():
     # The closed requests that still have the label waiting: closed by their author while they waited.
-    found, page = [], 1
-    while True:
-        batch = api("GET", f"/repos/{ORG}/{REGISTRY}/issues?state=closed&type=issues&labels="
-                           f"{urllib.parse.quote(WAITING_LABEL)}&limit=50&page={page}") or []
-        for item in batch:
-            words = (item.get("title") or "").split()
-            if (len(words) == 2 and words[0].lower() in ("register", "version")
-                    and any(l.get("name") == WAITING_LABEL for l in item.get("labels") or [])):
-                found.append({**item, "state": item.get("state") or "closed"})
-        if len(batch) < 50:
-            return found
-        page += 1
+    found = []
+    for item in issue_list("closed", labels=WAITING_LABEL):
+        words = (item.get("title") or "").split()
+        if (len(words) == 2 and words[0].lower() in ("register", "version")
+                and any(l.get("name") == WAITING_LABEL for l in item.get("labels") or [])):
+            found.append({**item, "state": item.get("state") or "closed"})
+    return found
 
 
 def comments(number, every=False):
@@ -2053,12 +2268,17 @@ def comments(number, every=False):
     # reopen, only those after the reopen: the answer of before does not stop the answer of now. every: all of them,
     # before the reopen too (what the bot announced, owed).
     me = bot_login()
-    found = [c for c in api("GET", f"/repos/{ORG}/{REGISTRY}/issues/{number}/comments") or []
-             if (c.get("user") or {}).get("login") == me]
+    found = [c for c in issue_comments(number) if (c.get("user") or {}).get("login") == me]
     since = REOPENED.get(str(number))
     if since is None or every:
         return found
     return [c for c in found if not c.get("created_at") or moment(c["created_at"]) >= since]
+
+
+def issue_comments(number):
+    # Every comment of the issue: GitHub gives them by pages, Forgejo and Gitea all at once.
+    path = f"/repos/{ORG}/{REGISTRY}/issues/{number}/comments"
+    return list(api_list(path)) if GITHUB else api("GET", path) or []
 
 
 # The request of this run, when a reopen started it: its number, and when it was reopened.
@@ -2071,16 +2291,12 @@ def moment(text):
 
 def reopened_at(number):
     # When the issue was last reopened, from its timeline; the start of this run when the host does not say.
-    last, page = None, 1
+    # Forgejo and Gitea write a reopen as type "reopen", GitHub as event "reopened".
+    last = None
     try:
-        while True:
-            batch = api("GET", f"/repos/{ORG}/{REGISTRY}/issues/{number}/timeline?limit=50&page={page}") or []
-            for event in batch:
-                if event.get("type") == "reopen" and event.get("created_at"):
-                    last = max(last, moment(event["created_at"])) if last else moment(event["created_at"])
-            if len(batch) < 50:
-                break
-            page += 1
+        for event in api_list(f"/repos/{ORG}/{REGISTRY}/issues/{number}/timeline"):
+            if (event.get("type") == "reopen" or event.get("event") == "reopened") and event.get("created_at"):
+                last = max(last, moment(event["created_at"])) if last else moment(event["created_at"])
     except Exception as error:
         print(f"warning: the timeline of issue {number} cannot be read: {failure(error)}", file=sys.stderr)
     return last or STARTED
@@ -2088,18 +2304,13 @@ def reopened_at(number):
 
 def open_requests(user=None):
     # The open issues of the registry titled register <name> or version <name>, of one user or of all.
-    found, page = [], 1
-    by = f"&created_by={urllib.parse.quote(user)}" if user else ""
-    while True:
-        batch = api("GET", f"/repos/{ORG}/{REGISTRY}/issues?state=open&type=issues&limit=50&page={page}{by}") or []
-        for item in batch:
-            words = item["title"].split()
-            if (len(words) == 2 and words[0].lower() in ("register", "version")
-                    and (not user or (item.get("user") or {}).get("login") == user)):
-                found.append(item)
-        if len(batch) < 50:
-            return found
-        page += 1
+    found = []
+    for item in issue_list("open", creator=user or ""):
+        words = item["title"].split()
+        if (len(words) == 2 and words[0].lower() in ("register", "version")
+                and (not user or (item.get("user") or {}).get("login") == user)):
+            found.append(item)
+    return found
 
 
 def name_clash(name, repository_id=None, directory="", packages=None):
@@ -2225,6 +2436,12 @@ def readme_links(repository, directory, commit):
     # carry no CORS header. On GitHub the raw files have it, and the address is the raw one.
     # The proxy passes only that Markdown file (docs/setup.md): the images of the README come from the host itself,
     # readme_raw, which needs no CORS for an <img>.
+    if GITHUB:
+        sub = url_path(directory) + "/" if directory else ""
+        base = repository.rstrip("/")
+        raw = (base.replace(FORGE, "https://raw.githubusercontent.com", 1) + f"/{commit}/" if FORGE_HOST == "github.com"
+               else f"{base}/raw/{commit}/") + sub
+        return {"readme_url": raw + "README.md", "readme_raw": raw, "readme_page": f"{base}/tree/{commit}/{sub}"}
     inside = f"/raw/commit/{commit}/" + (url_path(directory) + "/" if directory else "")
     proxied = repository.rstrip("/").replace(FORGE, PAGES + "/forge", 1) + inside
     page = f"{repository.rstrip('/')}/src/commit/{commit}/" + (url_path(directory) + "/" if directory else "")
@@ -2373,7 +2590,7 @@ def readme_text(name, version, entry):
     new = NEW_READMES.get(name)
     if new and new[0] == version:
         return new[1] if new[1] is not None and len(new[1]) <= README_MAX else None
-    url = entry["readme_page"].replace("/src/commit/", "/raw/commit/") + "README.md"
+    url = entry["readme_raw"] + "README.md"
     try:
         return fetch(url, README_MAX, PLAIN)  # without the token: a README is public, or not shown
     except TooBig:
@@ -2615,6 +2832,11 @@ def newer_pages(old_pages, head):
         timeout=GIT_TIMEOUT).returncode == 0
 
 
+def open_pulls():
+    # The first page of the open pull requests: the bot looks only for the branch of its update.
+    return f"/repos/{ORG}/{REGISTRY}/pulls?state=open&" + ("per_page=100" if GITHUB else "limit=50")
+
+
 def update():
     # A new version of Zerla for this registry (docs/update.md): the tags of [update] from, the newest not merged yet
     # becomes a branch zerla-<tag> with the merge, and a pull request with what changes from CHANGELOG.md. A conflict is
@@ -2638,7 +2860,7 @@ def update():
     if current is None:
         raise SystemExit("this registry has no version of Zerla in its history: the first merge is by hand (docs/update.md)")
     branch = f"zerla-{latest}"
-    if any(p["head"]["ref"] == branch for p in api("GET", f"/repos/{ORG}/{REGISTRY}/pulls?state=open&limit=50") or []):
+    if any(p["head"]["ref"] == branch for p in api("GET", open_pulls()) or []):
         print(f"Zerla {latest}: the pull request is already open")
         return
     bot = ["-c", "user.name=zerla-bot", "-c", "user.email=zerla-bot@localhost"]
@@ -2655,8 +2877,7 @@ def update():
         files = git("diff", "--name-only", "--diff-filter=U").splitlines()
         git("merge", "--abort")
         title = f"Zerla {latest}: the merge conflicts"
-        issues = api("GET", f"/repos/{ORG}/{REGISTRY}/issues?state=open&type=issues&limit=50") or []
-        if not any(i["title"] == title for i in issues):
+        if not any(i["title"] == title for i in issue_list("open")):
             api("POST", f"/repos/{ORG}/{REGISTRY}/issues", {"title": title, "body":
                 f"Merging Zerla {latest} conflicts in:\n\n" + "\n".join(f"- `{f}`" for f in files) +
                 "\n\nMerge it by hand: docs/update.md."})
@@ -2678,7 +2899,7 @@ def update():
     except HostError:
         # Two runs of update together (Forgejo runs them in parallel): the other opened it, and the host refuses a
         # second pull request of the same branch. Any other refusal stays an error.
-        if any(p["head"]["ref"] == branch for p in api("GET", f"/repos/{ORG}/{REGISTRY}/pulls?state=open&limit=50") or []):
+        if any(p["head"]["ref"] == branch for p in api("GET", open_pulls()) or []):
             print(f"Zerla {latest}: the pull request was opened by another run")
             return
         raise
@@ -2800,6 +3021,8 @@ def in_team(team, user):
 
 def can_write(user, repository):
     owner, repo = repository.rstrip("/").split("/")[-2:]
+    if GITHUB:
+        return github_can_write(user, owner, repo, repository)
     try:
         permission = api("GET", f"/repos/{owner}/{repo}/collaborators/{user}/permission")
         return permission is not None and permission.get("permission") in WRITE
@@ -2822,6 +3045,27 @@ def can_write(user, repository):
         return True
     raise Refused(f"{user} is not the owner of {repository} nor in a team that writes to it. A collaborator is seen "
                   f"only when the bot has Admin on the repository: give the bot Admin, or open the request as the owner")
+
+
+def github_can_write(user, owner, repo, repository):
+    # GitHub has no teams to read here: the permission of the user on the repository, admin, write (maintain too),
+    # read or none, from the collaborators. GitHub shows it only to a token that writes to the repository: refused
+    # (403), or not found, only the owner of the repository is seen to write to it.
+    try:
+        permission = api("GET", f"/repos/{urllib.parse.quote(owner)}/{urllib.parse.quote(repo)}/collaborators/"
+                                f"{urllib.parse.quote(user)}/permission")
+        if permission is not None:
+            if permission.get("permission") in WRITE or user.lower() == owner.lower():
+                return True
+            return False
+    except HostError as error:
+        if error.code not in (401, 403):
+            raise
+    if user.lower() == owner.lower():
+        return True
+    raise Refused(f"{user} is not the owner of {repository}, and the bot cannot see who else writes to it: GitHub "
+                  f"shows the permission of a collaborator only to an account that writes to the repository. Open "
+                  f"the request as the owner, or give the account of the bot Write on the repository")
 
 
 def fenced(text):
@@ -3064,6 +3308,13 @@ def request(number):
         raise
 
 
+def commit_message(found):
+    # The message of the last commit of a branch as the API gives it: Forgejo and Gitea in commit.message, GitHub in
+    # commit.commit.message.
+    commit = found.get("commit") or {}
+    return commit.get("message") or (commit.get("commit") or {}).get("message")
+
+
 def refresh_pages(number):
     # A request writes the site only when main has changed since pages was written, and no newer request is still to
     # run: that one writes it at its end, so a burst of issues writes the site once, not once each. A request whose
@@ -3076,7 +3327,7 @@ def refresh_pages(number):
         git("fetch", "-q", "origin", "main")
         git("reset", "-q", "--hard", "origin/main")
         pages = api("GET", f"/repos/{ORG}/{REGISTRY}/branches/pages") or {}
-        if built_from((pages.get("commit") or {}).get("message")) != git("rev-parse", "HEAD"):
+        if built_from(commit_message(pages)) != git("rev-parse", "HEAD"):
             index()
     except Exception as error:
         if timed_out(error):
