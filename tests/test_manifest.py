@@ -92,6 +92,26 @@ class Manifest(BotTest):
     def test_address_with_a_space(self):
         self.assertNotEqual(self.problems({"homepage": "https://a.dev/x y"}), [])
 
+    def test_a_host_not_ascii_is_refused_with_its_punycode(self):
+        # v0.3.12: a host shown in another script, or with a full width dot, reads as another host.
+        p = self.problems({"homepage": "https://bücher.example/x"})
+        self.assertEqual(len(p), 1, p)
+        self.assertIn("not ASCII", p[0])
+        self.assertIn("xn--bcher-kva.example", p[0])
+        p = self.problems({"documentation": "https://a．example/"})
+        self.assertEqual(len(p), 1, p)
+        self.assertIn("not ASCII", p[0])
+        self.assertEqual(self.problems({"homepage": "https://xn--bcher-kva.example/x"}), [])
+
+    def test_an_ip_address_is_refused(self):
+        for bad in ("https://[::1]:8443/x", "https://127.0.0.1/", "https://10.0.0.1:8080/a", "https://127.1/",
+                    "https://0x7f000001/", "https://[2001:db8::1]/"):
+            with self.subTest(bad):
+                p = self.problems({"homepage": bad})
+                self.assertEqual(len(p), 1, p)
+                self.assertIn("an IP address", p[0])
+        self.assertEqual(self.problems({"homepage": "https://a1.example/", "issues": "https://1a.dev/"}), [])
+
     def test_http_only_for_the_own_http_host(self):
         self.assertEqual(self.problems({"homepage": "http://x:3000/a/b"}), [])
         self.assertNotEqual(self.problems({"homepage": "http://y:3000/a/b"}), [])

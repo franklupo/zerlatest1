@@ -872,6 +872,18 @@ def check_url(where, value):
     if (re.search(r"[\s\x00-\x1f\x7f]", value) or not host or user is not None
             or (parts.scheme != "https" and not local)):
         raise Refused(f"`{where}` in maola.toml is not an https:// address")
+    # A host in another script, or with a dot of another width (U+FF0E), reads as another host on the page: the
+    # host is ASCII, an international name written as punycode (xn--).
+    if not host.isascii():
+        try:
+            hint = f": write `{host.encode('idna').decode('ascii')}`"
+        except UnicodeError:
+            hint = ": write it as punycode, `xn--...`"
+        raise Refused(f"`{where}` in maola.toml has a host that is not ASCII{hint}")
+    # An IP address is no name of a site: IPv4 (127.0.0.1, and the short and hex forms a browser reads, 127.1,
+    # 0x7f000001: a last label of digits, as no top level domain is) and IPv6 ([::1]).
+    if host != HOST and (":" in host or re.fullmatch(r"[0-9]+|0x[0-9a-f]*", host.rsplit(".", 1)[-1])):
+        raise Refused(f"`{where}` in maola.toml is an IP address: write the name of the site")
 
 
 def at_most(where, text, most):

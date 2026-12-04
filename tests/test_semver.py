@@ -110,7 +110,7 @@ class Addresses(BotTest):
                 self.assertIn("`package.homepage` in maola.toml is not an https:// address", self.problems(url))
 
     def test_odd_but_valid_addresses_pass(self):
-        for url in ("https://h.example:8443/a?b=c#d", "https://[::1]/x", "https://xn--caf-dma.example"):
+        for url in ("https://h.example:8443/a?b=c#d", "https://h-1.example/x", "https://xn--caf-dma.example"):
             with self.subTest(url):
                 self.assertEqual(self.problems(url), [])
 

@@ -192,7 +192,9 @@ Apache-2.0, the BSD, GPL, LGPL, AGPL, MPL, EPL and Creative Commons licenses, an
 and `LicenseRef-<name>` names any other license. Ids compare without case. An empty `license` is no license.
 
 An address (`homepage`, `documentation`, `issues`, `company.url`) starts with `https://`, has a host, no user or
-password, and no space. `http://` is taken only for the host of the registry itself, when the registry is served
+password, and no space. The host is a name in ASCII: an international name is written as punycode (`xn--bcher-kva.example`,
+not `bücher.example`; the refusal says the form to write), and a dot of another width (U+FF0E) is refused. An IP
+address is refused, IPv4 (`https://127.0.0.1/`, `127.1`) and IPv6 (`https://[::1]:8443/`): write the name of the site. `http://` is taken only for the host of the registry itself, when the registry is served
 over `http://` (a registry for tests on one machine). An empty address is no address.
 
 ## What is packed
@@ -253,6 +255,7 @@ repository: others become links.
 | `<field>` in `maola.toml` has a control or invisible character, U+XXXX (or characters, each named) | remove the characters from the value |
 | `package.license` in `maola.toml` is not an SPDX expression | write an SPDX expression of known ids, or `LicenseRef-<name>` |
 | `<field>` in `maola.toml` is not an https:// address | write the address with `https://` |
+| `<field>` in `maola.toml` has a host that is not ASCII; is an IP address | write the host as punycode (`xn--...`), or the name of the site |
 | `<dep>` has no version; comes from a path without a version | write the minimum version it needs |
 | `<dep>` is not a package of this registry; `<dep> <version>` is not published | publish the dependency first: the bot reads your tag again once it is |
 | `<version>` is stable and depends on the pre-release | depend on a stable version, or publish a pre-release |
