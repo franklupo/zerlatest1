@@ -143,6 +143,12 @@ Runs of the same new package create its release together: the host takes one and
 tag names one release on every host (Forgejo and Gitea keep one release per tag, GitHub refuses a second), so two
 releases of one package never exist; two zips of one version in it are handled after the upload: the older stays.
 
+A release with no zip is never left behind. When the upload of a zip fails (the host timed out, or refused it), the
+run deletes the release it made itself for it, unless a zip reached it meanwhile. Before it makes a release, a run
+looks for a release of the package in every archive: an empty one in the archive chosen is taken, an empty one in any
+other archive is deleted. An empty release does not count toward `max_packages`: an archive holds as many packages as
+it has releases with a zip.
+
 ## The downloads
 
 The host counts them (`download_count` of every zip); `stats.yml` writes the difference with the night before. The
@@ -209,6 +215,7 @@ label. A request reconciles the other open requests of its package, and of the p
 | a `register`, after its commit `Register <name> (#<number>)` and before its answer | the name on `main`, no answer (seen: #348) | the first round 15 minutes after the commit: it answers `registered <name>: <repository> <directory>` with what `main` owes, and closes it unless a tag is refused, as the run would have |
 | a request, after its commit and before its answer | its versions on `main`, no answer | the next round: the versions are owed, the request is told and closed |
 | a round, half way | the packages it committed; the requests not told | the next round, at its start |
+| any run, after a release was made and before its zip went up | an empty release | the run deletes it when the upload fails; else the next upload of the package deletes it ("The archives") |
 
 A `register` answers `registered <name>: <repository> <directory>`, then its tags. A refusal of `maola.toml` lists
 every problem. A request whose registered folder is no longer on the default branch says so: the tags of another

@@ -976,9 +976,14 @@ def archive_line():
     return {"names": names, "open": None, "releases": [], "spares": spares, "wrong": wrong}
 
 
+def packages_in(found):
+    # The packages an archive holds: its releases with a zip. An empty release, left by a failed upload, is none.
+    return sum(1 for r in found if r.get("assets"))
+
+
 def load_of(archive, found, limits):
     size = sum(a["size"] for r in found for a in r.get("assets") or [])
-    return (f"`{archive}` holds {len(found):,} of {limits['max_packages']:,} packages and {size / 1048576:,.1f} of "
+    return (f"`{archive}` holds {packages_in(found):,} of {limits['max_packages']:,} packages and {size / 1048576:,.1f} of "
             f"{limits['max_size_mb']:,} MB (`[archives]` of zerla.toml)", size)
 
 
@@ -993,13 +998,13 @@ def current_archive(more=0, first=True):
         return None
     limits = settings()
     candidates = ([(line["open"], line["releases"])] if line["open"] else []) + [(s, []) for s in line["spares"]]
-    chosen = next((c for c in candidates if c[0] not in limits["closed"] and len(c[1]) < limits["max_packages"]
+    chosen = next((c for c in candidates if c[0] not in limits["closed"] and packages_in(c[1]) < limits["max_packages"]
                    and not full(c[0], more, c[1])), None)
     load = load_of(line["open"], line["releases"], limits) if line["open"] else ("", 0)
     need = None
     if chosen:
         later = line["spares"][line["spares"].index(chosen[0]) + 1:] if chosen[0] in line["spares"] else line["spares"]
-        if (not later and chosen[0] == line["open"] and (len(chosen[1]) >= AHEAD * limits["max_packages"]
+        if (not later and chosen[0] == line["open"] and (packages_in(chosen[1]) >= AHEAD * limits["max_packages"]
                                                          or load[1] >= AHEAD * limits["max_size_mb"] * 1024 * 1024)):
             try:
                 need = make_next(line, f"{load[0]}: past {AHEAD:.0%}, the next archive is made before it is needed. "
@@ -1177,8 +1182,11 @@ def upload(name, version, package):
     data = package["_data"]
     asset_name = f"{version}.zip"
     tag = urllib.parse.quote(name.replace("/", "+"), safe="+")
+    empty = []  # releases of the package with no zip: left by a run that failed between the release and its zip
     for archive in archives():
         release = release_of(archive, name)
+        if release is not None and not release.get("assets"):
+            empty.append((archive, release))
         asset = next((a for a in (release or {}).get("assets") or [] if a["name"] == asset_name), None)
         if asset:
             # A run that stopped after the upload and before its commit, or another run of the same version: the
@@ -1196,6 +1204,11 @@ def upload(name, version, package):
     if release and len(release.get("assets") or []) >= RELEASE_FILES:
         archive = current_archive(len(data))  # the release of the package is full: the same release in the last archive
         release = release_of(archive, name)
+    # An empty release in the archive chosen is taken; one in any other archive goes, so a package has its releases
+    # in one archive and an archive counts no package that has no zip in it.
+    for other, found in empty:
+        if other != archive:
+            drop_release(other, found)
     if release is None:
         release = new_release(archive, name)
     boundary = "zerla" + hashlib.sha256(data).hexdigest()[:16]
@@ -1204,8 +1217,15 @@ def upload(name, version, package):
     # A refused upload fails the job, and the host mails the maintainers: an error code does not say whether the
     # archive is full, so a maintainer reads it and closes the archive in archives.toml. The tag stays, and the next
     # round of the tags publishes the version in the new archive.
-    mine = api("POST", f"/repos/{ORG}/{archive}/releases/{release['id']}/assets?name={asset_name}", raw=body,
-               content_type=f"multipart/form-data; boundary={boundary}") or {}
+    try:
+        mine = api("POST", f"/repos/{ORG}/{archive}/releases/{release['id']}/assets?name={asset_name}", raw=body,
+                   content_type=f"multipart/form-data; boundary={boundary}") or {}
+    except Exception:
+        # The release this run made, with no zip in it (the upload timed out, the host refused it): it goes, so the
+        # next try, maybe in another archive, leaves no empty release behind. One that holds a zip stays.
+        if release.get("id") in CREATED_RELEASES:
+            drop_release(archive, release)
+        raise
     # The address of the release, not of the attachment: the one a mirror or another storage can keep the same.
     url = f"{FORGE}/{ORG}/{archive}/releases/download/{tag}/{asset_name}"
     return archive, url, one_asset(archive, release, asset_name, mine, package["_hash"], data)
@@ -1213,6 +1233,21 @@ def upload(name, version, package):
 
 # The pauses before the release of a package is read again, after its creation failed: within TIMEOUT in all.
 RELEASE_PAUSES = (1, 2, 4, 8, 16)
+# The ids of the releases this run made: only these are deleted when the upload of their zip fails.
+CREATED_RELEASES = set()
+
+
+def drop_release(archive, release):
+    # Deletes a release of the package that holds no zip, read again right before: a zip uploaded meanwhile keeps it.
+    # A failure is logged: the next upload of the package tries again.
+    try:
+        if api("GET", f"/repos/{ORG}/{archive}/releases/{release['id']}/assets"):
+            return
+        api("DELETE", f"/repos/{ORG}/{archive}/releases/{release['id']}")
+        print(f"the empty release {release.get('tag_name', '')} of {archive} is deleted")
+    except Exception as error:
+        print(f"warning: the empty release {release.get('tag_name', '')} of {archive} stays: {failure(error)}",
+              file=sys.stderr)
 
 
 def new_release(archive, name):
@@ -1223,8 +1258,11 @@ def new_release(archive, name):
     # release per tag in a repository, GitHub refuses a second): two releases of one package never exist, so there is
     # nothing to clean up, unlike two assets of one name (one_asset).
     try:
-        return api("POST", f"/repos/{ORG}/{archive}/releases",
+        made = api("POST", f"/repos/{ORG}/{archive}/releases",
                    {"tag_name": name.replace("/", "+"), "target_commitish": "main", "name": name, "body": ""})
+        if isinstance(made, dict) and made.get("id") is not None:
+            CREATED_RELEASES.add(made["id"])
+        return made
     except Exception as error:
         refused = error
     deadline = time.monotonic() + TIMEOUT
