@@ -744,12 +744,13 @@ URL_FIELDS = ("homepage", "documentation", "issues")
 def check_url(where, value):
     if not isinstance(value, str) or not value:
         return
-    parts = urllib.parse.urlsplit(value)
+    # urlsplit raises on a bracket not closed (https://[): an address it cannot read is refused as the others.
     try:
+        parts = urllib.parse.urlsplit(value)
         host = parts.hostname
         user = parts.username
     except ValueError:
-        host = user = None
+        raise Refused(f"`{where}` in maola.toml is not an https:// address") from None
     local = parts.scheme == "http" and FORGE.startswith("http://") and host == HOST
     if (re.search(r"[\s\x00-\x1f\x7f]", value) or not host or user is not None
             or (parts.scheme != "https" and not local)):

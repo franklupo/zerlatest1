@@ -114,11 +114,15 @@ class Addresses(BotTest):
             with self.subTest(url):
                 self.assertEqual(self.problems(url), [])
 
-    # BUG: check_url calls urllib.parse.urlsplit outside its try, and urlsplit raises ValueError ("Invalid IPv6 URL")
-    # for an unclosed bracket. check_manifest lets it out, so publish counts the version as a failure of the host
-    # (it tries again every round, for ever) instead of refusing it. Expected: the refusal of every other bad address.
-    @unittest.expectedFailure
+    # urlsplit raises ValueError ("Invalid IPv6 URL") for a bracket not closed: the address is refused as the others,
+    # never a failure of the host that publish tries again every round.
     def test_an_unclosed_bracket_is_refused(self):
         for url in ("https://[", "https://[::1", "https://h.example]"):
             with self.subTest(url):
                 self.assertIn("`package.homepage` in maola.toml is not an https:// address", self.problems(url))
+
+    def test_an_unclosed_bracket_is_listed_with_the_other_problems(self):
+        found, _ = self.r.check_manifest({"package": {"name": "x.dev/a", "version": "1.0.0", "homepage": "https://[",
+                                                      "documentation": "ftp://h.example"}})
+        self.assertEqual([str(p) for p in found], ["`package.homepage` in maola.toml is not an https:// address",
+                                                   "`package.documentation` in maola.toml is not an https:// address"])
