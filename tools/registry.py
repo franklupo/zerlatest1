@@ -1813,9 +1813,21 @@ def read_manifest(files):
     if "maola.toml" not in files:
         raise Refused("the folder of the package has no maola.toml")
     try:
-        return tomllib.loads(files["maola.toml"].decode("utf-8"))
+        return nfc(tomllib.loads(files["maola.toml"].decode("utf-8")))
     except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
         raise Refused(f"maola.toml cannot be read: {error}")
+
+
+def nfc(value):
+    # Every string of maola.toml in Unicode NFC, before any check and what the page stores: "e" and U+0301 is "é", one
+    # text however the editor of the author wrote it. A combining mark is no hidden character: it passes.
+    if isinstance(value, str):
+        return unicodedata.normalize("NFC", value)
+    if isinstance(value, list):
+        return [nfc(v) for v in value]
+    if isinstance(value, dict):
+        return {k: nfc(v) for k, v in value.items()}
+    return value
 
 
 def remote_tags(package):

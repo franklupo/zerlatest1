@@ -172,6 +172,9 @@ version does not depend on a pre-release.
 
 Every value has the type above, or the version is refused with the field.
 
+Every string of `maola.toml` is read in Unicode NFC before it is checked and stored: `e` followed by the combining
+acute U+0301 is `é`, the same text on the page however the editor wrote it. A combining mark is never refused.
+
 No string of `maola.toml` (the fields of `[package]`, every keyword, author, `company`, the names, versions and
 licenses of `[c-dependencies]`, the entries of the dependencies and of `[tools]`) holds a control or invisible
 character: a control (tab too), a format character of Unicode (category Cf: the marks that turn text right to left,

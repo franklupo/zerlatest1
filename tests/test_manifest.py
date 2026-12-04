@@ -198,6 +198,24 @@ class Manifest(BotTest):
         self.assertEqual(entry["description"].count("\n"), 2)
         self.assertNotIn("\r", entry["description"], "a CRLF is kept as LF")
 
+    def test_text_is_nfc_and_combining_marks_pass(self):
+        # v0.3.12: "e" and U+0301 is the "é" of another text, the same on the page; checked and stored as NFC.
+        text = ('[package]\nname = "x/a/b"\nversion = "0.1.0"\ndescription = "café Häuser"\n'
+                'keywords = ["réseau"]\nauthors = [{ name = "José" }, "Zoë"]\n'
+                '[package.company]\nname = "Ångström"\n').encode("utf-8")
+        manifest = self.r.read_manifest({"maola.toml": text})
+        self.assertEqual(self.chars(manifest), [])
+        package = manifest["package"]
+        self.assertEqual(package["description"], "café Häuser")
+        self.assertEqual(package["keywords"], ["réseau"])
+        self.assertEqual(package["authors"], [{"name": "José"}, "Zoë"])
+        self.assertEqual(package["company"]["name"], "Ångström")
+        entry = self.r.version_entry("v0.1.0", "c", "h", "u", b"z", "2026-12-04", manifest, {})
+        self.assertEqual(entry["description"], "café Häuser")
+        # a mark with no letter to join: kept, never refused
+        alone = {"package": {**self.BASE, "description": "́ alone"}}
+        self.assertEqual(self.chars(alone), [])
+
     def test_publish_md_says_it(self):
         with open(os.path.join(REPO, "docs", "publish.md"), encoding="utf-8") as f:
             doc = f.read()
