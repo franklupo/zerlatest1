@@ -46,6 +46,11 @@ from = "https://github.com/maola-lang/zerla"
 
 The first merge stays by hand (above): the workflow comes with it.
 
+On GitHub the token of the workflow opens the pull request only when Settings, Actions, General, **Allow GitHub
+Actions to create and approve pull requests** is on, and never pushes a change of `.github/workflows/`: a version of
+Zerla that changes a workflow fails at its push, and is merged by hand (below), unless the registry has a
+`ZERLA_BOT_TOKEN` with the permission Workflows (docs/setup.md).
+
 ## Every next version, by hand
 
 ```shell

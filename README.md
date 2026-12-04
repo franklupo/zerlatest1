@@ -4,8 +4,8 @@
 # <img src="site/logo.svg" alt="" height="44" align="top"> Zerla
 
 **Zerla** is a package registry for [Maola <img src="docs/maola.svg" alt="" height="18">](https://github.com/maola-lang/maola) with no server and no database: a git
-repository holds the registry, its workflows are the bot, the releases of a few more repositories hold the zips, and a
-static site shows it all. It runs on Forgejo and Gitea; GitHub comes next.
+repository holds the registry, its workflows are the bot, releases hold the zips (of the registry itself, or of a few
+more repositories), and a static site shows it all. It runs on Forgejo, Gitea and GitHub.
 
 The registry of Maola is one of these: `maola-lang/zerla-index`, at <https://zerla.maola.dev>.
 
@@ -13,7 +13,7 @@ The registry of Maola is one of these: `maola-lang/zerla-index`, at <https://zer
 
 1. Make a repository from this one, in an organization of yours.
 2. Copy `zerla.toml.example` to `zerla.toml`, write `name` and `pages`.
-3. Give the bot a token, as the secret `ZERLA_BOT_TOKEN`.
+3. Give the bot a token, as the secret `ZERLA_BOT_TOKEN`; on GitHub the token of the workflow is enough.
 4. Serve the branch `pages`.
 
 Then people publish with an issue and a git tag ([publish](docs/publish.md)), and `maola deps add` reads your
