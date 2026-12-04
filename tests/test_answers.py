@@ -321,6 +321,7 @@ class FromMain(BotTest):
         self.B = self.twin(self.A, self.host)
         self.B.refresh_pages = lambda n: None
         self.B.scan = lambda name: self.B.new_result()
+        self.B.remote_tags = lambda p: {}  # no tag beyond what main holds: the repair reads them (v0.3.12)
 
     def test_a_request_is_told_what_main_owes_it(self):
         h, B, f = self.host, self.B, self.B.fenced
@@ -412,6 +413,34 @@ class FromMain(BotTest):
                           "closed"))
 
 
+    # A register repaired by the round reads the tags as its run would have: a tag not published yet leaves the request
+    # waiting, so the round that publishes it tells it (v0.3.12; c/v0.1.0 was closed with "no new tag ... yet").
+    def test_a_repaired_register_with_tags_to_read_waits(self):
+        h, A, B, f = self.host, self.A, self.B, self.B.fenced
+        h.issue(f"register {N3}", created_at=ago(60), number=22)
+        B.remote_tags = lambda p: {"pk/v0.1.0": "c1", "v9.9.9": "c0", "pk/vendor": "c0"}
+        B.time.offset = B.REPAIR_AFTER + 60
+        B.close_published(names={N3})
+        self.assertEqual((h.bodies(22), h.state(22), h.label_names(22)),
+                         ([f(f"registered {N3}: http://x:3000/acme/three pk\n{B.WAITING}")], "open", ["waiting"]))
+        A.write_versions(N3, {"0.1.0": self.V})
+        A.commit_main("Versions of three: 0.1.0")
+        B.close_published(names={N3})
+        self.assertEqual((h.bodies(22)[1:], h.state(22), h.label_names(22)),
+                         ([f(f"published {N3} 0.1.0")], "closed", []), "the publish is told, label off")
+
+    def test_tags_that_cannot_be_read_leave_it_for_the_next_round(self):
+        h, B = self.host, self.B
+        h.issue(f"register {N3}", created_at=ago(60), number=22)
+
+        def unreadable(p):
+            raise RuntimeError("ls-remote failed")
+        B.remote_tags = unreadable
+        B.time.offset = B.REPAIR_AFTER + 60
+        B.close_published(names={N3})
+        self.assertEqual((h.bodies(22), h.state(22)), ([], "open"))
+
+
 class StoppedAfterItsCommit(BotTest):
     # A run cancelled between its commit and its answer: the round tells the request what main holds. Real git.
     NAME = "x/acme/pkg"
@@ -437,6 +466,7 @@ class StoppedAfterItsCommit(BotTest):
 
     def round(self):
         B = self.twin(self.A, self.host)
+        B.remote_tags = self.A.remote_tags
         B.git("fetch", "-q", "origin", "main")
         B.git("reset", "-q", "--hard", "origin/main")
         return B

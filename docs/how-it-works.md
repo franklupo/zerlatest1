@@ -251,7 +251,7 @@ label. A request reconciles the other open requests of its package, and of the p
 | Cancelled | Left | Repaired by |
 |---|---|---|
 | a request, before its commit | nothing on `main`; the request has no answer | the next round publishes the tags, and its reconciliation answers the request `published`; a request with nothing to publish stays open until a version is published or its author reopens it |
-| a `register`, after its commit `Register <name> (#<number>)` and before its answer | the name on `main`, no answer (seen: #348) | the first round 15 minutes after the commit: it answers `registered <name>: <repository> <directory>` with what `main` owes, and closes it unless a tag is refused, as the run would have |
+| a `register`, after its commit `Register <name> (#<number>)` and before its answer | the name on `main`, no answer (seen: #348) | the first round 15 minutes after the commit: it reads the tags, as the run would have. It answers `registered <name>: <repository> <directory>` with what `main` owes, and closes it unless a tag is refused; a tag not on `main` yet leaves it open, labelled `waiting`, with `waiting: this request will go on by itself, nothing to do`, and the round that publishes the tag tells it. Tags it cannot read now: the next round repairs it |
 | a request, after its commit and before its answer | its versions on `main`, no answer | the next round: the versions are owed, the request is told and closed |
 | a round, half way | the packages it committed; the requests not told | the next round, at its start |
 | any run, after a release was made and before its zip went up | an empty release | the run deletes it when the upload fails; else the next upload of the package deletes it ("The archives") |

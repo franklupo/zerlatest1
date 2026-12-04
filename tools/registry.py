@@ -2025,6 +2025,22 @@ def owed(name, since, said, directory="", bases=None):
     return [l for l in published if l not in said], [l for l in refused if l not in said]
 
 
+def unread_tags(name, package):
+    # How many tags of the package name a version main does not hold yet, and are not refused at their commit: what a
+    # run or the round still publishes or refuses. The rules of a tag of scan_package: the longest prefix, v and a digit.
+    directory = package.get("directory", "")
+    prefix = directory.strip("/") + "/v" if directory else "v"
+    versions, refusals = state_at("origin/main", name)
+    count = 0
+    for tag, seen in remote_tags(package).items():
+        version = tag[len(prefix):]
+        if not tag.startswith(prefix) or not version[:1].isdigit() or "/" in version or version in versions:
+            continue
+        if (refusals.get(tag) or {}).get("commit") != seen:
+            count += 1
+    return count
+
+
 def said_lines(number):
     # Every line the bot wrote on the issue, before a reopen too: what it announced already.
     return {line for c in comments(number, every=True) for line in (c.get("body") or "").splitlines()}
@@ -2243,6 +2259,21 @@ def reconcile(item, word, name, package, by_name, refused_by_name, bases):
     if not head and not waiting:
         refused = []  # a request not waiting: its refusals are the ones its own run said
     lines = head + published + refused
+    unread = 0
+    if head:
+        # The repair answers as the run would have: it reads the tags. A tag not on main yet (another run or the
+        # round publishes it) leaves the request waiting, labelled, so the publish is told; never "no new tag" next
+        # to a tag that exists. Tags that cannot be read now: the next round repairs it.
+        try:
+            unread = unread_tags(name, package)
+        except Exception as error:
+            print(f"warning: issue {number} is repaired by the next round, the tags cannot be read: "
+                  f"{failure(error)}", file=sys.stderr)
+            return
+    if unread:
+        comment(number, "\n".join(lines + [WAITING]), close=False)
+        set_label(number, WAITING_LABEL, True, labels)
+        return
     if head and not published and not refused:
         directory = package.get("directory", "")
         lines.append(f"no new tag {directory + '/' if directory else ''}v<version> to read yet")
