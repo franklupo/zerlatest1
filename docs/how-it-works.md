@@ -89,6 +89,13 @@ date = 2026-11-20
 `reason` is said in the refusal; `date` is for the maintainers. A file that TOML cannot read fails the `register`, and
 the maintainers see it: it never lets a name through.
 
+## What a zip holds
+
+The files git tracks in the folder of the package at the commit of the tag, with their paths from that folder: no
+folder named `_test_`, and no folder with its own `maola.toml`, at any depth, nor anything inside it. Such a folder
+is another package, as in Cargo, with its own name and tags. The rules of the paths are in docs/publish.md, "What is
+packed"; a refusal lists every problem of the files at once.
+
 ## The archives
 
 A release per package, its name with `+` for `/` (`maola+pkg+cli`), a file per version (`0.1.0.zip`). A new package

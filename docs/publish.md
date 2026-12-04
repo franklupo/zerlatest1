@@ -176,6 +176,9 @@ The zip of a version holds the files git tracks in the folder of the package at 
 paths from that folder. Nothing else: not the files git ignores, not the history.
 
 - No folder named `_test_`, at any depth: tests stay in the repository.
+- No folder with its own `maola.toml`, at any depth, nor anything inside it: it is another package, published by its
+  own tags under its own name, as in Cargo. A package at the root of a repository never carries the packages of
+  `packages/` with it. The zips published before keep the files they have: a version never changes.
 - Only plain files: a link or a submodule is refused.
 - At most 20,000 files, and a zip of at most `max_size_mb` of the registry (10 MB by default); the files weigh at
   most 10 times that unpacked.

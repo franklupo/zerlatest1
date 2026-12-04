@@ -10,6 +10,7 @@
 - The limit of 5 open requests counts only the open requests of the user older than this one (a lower number): in a burst the newest are closed, the same whatever the order of the runs, and no longer every one. `request.yml` runs on `reopened` too: a reopened request runs again as a new one, once per reopen, and its answer is said again even when it is the one of before. The refusal says `reopen this one`.
 - The checks of the files of a version (paths, links, submodules, two paths that are one file, the weight unpacked) list every problem in one refusal, the first 10 then how many more, not the first only; every path is from the folder of the package, a link or a submodule too.
 - `license` of `maola.toml` must be an SPDX expression, as docs/publish.md said: ids of a short copy of the SPDX License List kept in the bot (`SPDX_IDS`, `SPDX_EXCEPTIONS`), `AND`, `OR`, `WITH`, `+`, parentheses, and `LicenseRef-<name>` for any other license. `homepage`, `documentation`, `issues` and `company.url` must be `https://` addresses; `http://` only for the host of the registry when it is served over `http://`. These problems are listed with every other problem of the manifest.
+- The zip of a version leaves out every subfolder that has its own `maola.toml`, at any depth, with everything inside it, as Cargo does: it is another package. A package at the root of a repository no longer carries the packages of its subfolders. The zips published before stay as they are.
 
 ## v0.3.7
 

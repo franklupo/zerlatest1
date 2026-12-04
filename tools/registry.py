@@ -443,12 +443,13 @@ def tree(checkout, commit, directory):
     prefix = (directory.strip("/") + "/").encode() if directory else b""
     out = git("ls-tree", "-r", "-l", "-z", commit, "--", prefix.decode() or ".", cwd=checkout, binary=True)
     found, seen, problems, count = [], {}, [], 0
-    for record in out.split(b"\0"):
-        if not record:
-            continue
-        meta, _, raw = record.partition(b"\t")
-        raw = raw[len(prefix):]
-        if b"_test_" in raw.split(b"/"):
+    records = [(meta, raw[len(prefix):]) for meta, _, raw in (r.partition(b"\t") for r in out.split(b"\0") if r)]
+    # A folder with its own maola.toml, at any depth, is another package, as in Cargo: it is left out with everything
+    # inside it, and its tags publish it.
+    nested = {raw[:-len(b"/maola.toml")] for _, raw in records if raw.endswith(b"/maola.toml")}
+    for meta, raw in records:
+        parts = raw.split(b"/")
+        if b"_test_" in parts or any(b"/".join(parts[:i]) in nested for i in range(1, len(parts))):
             continue
         count += 1
         if count > MAX_ENTRIES:
