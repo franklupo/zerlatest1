@@ -51,3 +51,33 @@ class Plan(unittest.TestCase):
         live = runner()
         with self.assertRaises(SystemExit):
             live.check_scenario("x.toml", {"about": "x", "step": [{"do": "push"}]})
+
+    def test_the_api_of_the_host(self):
+        live = runner()
+        self.assertEqual(live.api_base("https://github.com"), (True, "https://api.github.com"))
+        self.assertEqual(live.api_base("https://acme.ghe.com"), (True, "https://api.acme.ghe.com"))
+        self.assertEqual(live.api_base("https://git.acme.example", "github"), (True, "https://git.acme.example/api/v3"))
+        self.assertEqual(live.api_base("https://forge.example/"), (False, "https://forge.example/api/v1"))
+
+    def test_the_zips_of_the_registry_on_github(self):
+        # store = "registry": the release of the package in the registry itself, no archive listed.
+        live = runner()
+        forge = live.Forge("https://github.com", "acme/reg", {"anna": "t"})
+        forge.login_of = {"anna": "anna"}
+        calls = []
+
+        def api(user, method, path, body=None):
+            calls.append(path)
+            if path.startswith("/repos/acme/reg/contents/zerla.toml"):
+                return None
+            if path == "/repos/acme/reg/releases/tags/x.dev%2Ba":
+                return {"assets": [{"name": "1.0.0.zip"}]}
+            if path.startswith("/repos/acme/reg/contents/packages/x.dev/a/versions.toml"):
+                import base64
+                return {"content": base64.b64encode(b'[versions."1.0.0"]\ntag = "v1.0.0"\n').decode()}
+            raise AssertionError(path)
+        forge.api = api
+        run = live.Run(forge, {}, 1, log=lambda *a: None)
+        run.reader = "anna"
+        run.step_assets({"package": "x.dev/a"})
+        self.assertFalse([p for p in calls if "/orgs/" in p or "/user" in p], calls)

@@ -1,15 +1,19 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Corsinvest Srl
 #
-# The scenarios of the bot on a real Forgejo: open issues, push tags in a repository of a user, wait for the runs of
-# the registry, then check the answers, versions.toml and the zips of the archives. A scenario is data (a TOML file of
-# scenarios/), its steps run in order. Standard library only.
+# The scenarios of the bot on a real Forgejo, Gitea or GitHub: open issues, push tags in a repository of a user, wait
+# for the runs of the registry, then check the answers, versions.toml and the zips of the archives (or of the releases
+# of the registry, with store = "registry"). A scenario is data (a TOML file of scenarios/), its steps run in order.
+# Standard library only.
 #
 #   python tests/live/run.py --dry-run                 the plan of every scenario, nothing read or written
 #   python tests/live/run.py register_publish          one scenario, on the host of ZERLA_FORGE_URL
 #
 # The environment:
-#   ZERLA_FORGE_URL     the host, https://forge.example
+#   ZERLA_FORGE_URL     the host, https://forge.example or https://github.com
+#   ZERLA_API           github or forgejo: the API of the host, when its address does not say it (GitHub Enterprise
+#                       Server); github.com and <name>.ghe.com are GitHub, any other host Forgejo
+#   ZERLA_STORE         archives or registry: where the zips are, when it is not [archives] store of zerla.toml
 #   ZERLA_REGISTRY      the registry, <org>/<repository>
 #   ZERLA_TOKEN_FILES   user=path pairs separated by the path separator of the system (; on Windows, : elsewhere): the
 #                       file of each user holds its token. A token is read from its file only, never printed: git gets
@@ -74,10 +78,25 @@ def describe(step):
 
 # ---- the host
 
+def api_base(url, kind=""):
+    # The API of the host, as the bot finds it: GitHub on github.com and <name>.ghe.com, or when kind says github (a
+    # GitHub Enterprise Server); Forgejo and Gitea anywhere else.
+    host = (urllib.parse.urlparse(url).hostname or "").lower()
+    github = kind == "github" or (not kind and (host == "github.com" or host.endswith(".ghe.com")))
+    if not github:
+        return False, url.rstrip("/") + "/api/v1"
+    if host == "github.com":
+        return True, "https://api.github.com"
+    if host.endswith(".ghe.com"):
+        return True, f"https://api.{host}"
+    return True, url.rstrip("/") + "/api/v3"
+
+
 class Forge:
-    def __init__(self, url, registry, tokens):
+    def __init__(self, url, registry, tokens, kind=""):
         self.url, self.registry, self.tokens = url.rstrip("/"), registry, tokens
         self.host = urllib.parse.urlparse(self.url).hostname or ""
+        self.github, self.base = api_base(self.url, kind)
         self.secrets = [t for t in tokens.values() if t]
 
     def hide(self, text):
@@ -86,10 +105,14 @@ class Forge:
         return text
 
     def api(self, user, method, path, body=None):
-        request = urllib.request.Request(f"{self.url}/api/v1{path}", method=method,
-                                         data=None if body is None else json.dumps(body).encode(),
-                                         headers={"Content-Type": "application/json", "Accept": "application/json",
-                                                  "Authorization": f"token {self.token(user)}"})
+        if self.github:
+            headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
+                       "Authorization": f"Bearer {self.token(user)}", "User-Agent": "zerla-live"}
+        else:
+            headers = {"Accept": "application/json", "Authorization": f"token {self.token(user)}"}
+        headers["Content-Type"] = "application/json"
+        request = urllib.request.Request(f"{self.base}{path}", method=method,
+                                         data=None if body is None else json.dumps(body).encode(), headers=headers)
         try:
             with urllib.request.urlopen(request, timeout=60) as response:
                 raw = response.read()
@@ -98,6 +121,18 @@ class Forge:
                 return None
             raise Failed(self.hide(f"{method} {path}: {error.code} {error.read()[:300]!r}")) from None
         return json.loads(raw) if raw else None
+
+    def every(self, user, path):
+        # Every item of a list, page after page: limit on Forgejo and Gitea, per_page on GitHub.
+        sep = "&" if "?" in path else "?"
+        size, key = (100, "per_page") if self.github else (50, "limit")
+        found, page = [], 1
+        while True:
+            batch = self.api(user, "GET", f"{path}{sep}{key}={size}&page={page}") or []
+            found += batch
+            if len(batch) < size:
+                return found
+            page += 1
 
     def token(self, user):
         if user not in self.tokens:
@@ -178,7 +213,11 @@ class Run:
     def step_repo(self, s):
         user, repo = s["user"], s["name"]
         body = {"name": repo, "default_branch": "main", "private": False}
-        if "admin" in self.forge.tokens and user != "admin":
+        if self.forge.github:
+            # GitHub: the user creates it with its own token (a classic token with repo, or a fine-grained one with
+            # Administration); the default branch is the one of its settings, and the push below makes main.
+            self.forge.api(user, "POST", "/user/repos", {"name": repo, "private": False})
+        elif "admin" in self.forge.tokens and user != "admin":
             # A token of a user often lacks the scope to create repositories (write:user): the administrator of the
             # host creates it for the user.
             self.forge.api("admin", "POST", f"/admin/users/{self.forge.login_of[user]}/repos", body)
@@ -230,7 +269,12 @@ class Run:
                        {"ref": "main"})
 
     def answers(self, number):
-        comments = self.forge.api(self.reader, "GET", f"/repos/{self.forge.registry}/issues/{number}/comments") or []
+        # GitHub gives the comments by pages; Forgejo and Gitea all at once.
+        path = f"/repos/{self.forge.registry}/issues/{number}/comments"
+        if self.forge.github:
+            comments = self.forge.every(self.reader, path)
+        else:
+            comments = self.forge.api(self.reader, "GET", path) or []
         return [c.get("body") or "" for c in comments if (c.get("user") or {}).get("login") == self.names["bot"]]
 
     def issue_state(self, number):
@@ -277,19 +321,36 @@ class Run:
             if tags & set(found.get(table, {})):
                 raise Failed(f"{s['package']}: [{table}] holds a published tag: {sorted(tags & set(found[table]))}")
 
+    def store(self):
+        # Where the zips are: ZERLA_STORE, else [archives] store of zerla.toml on main, else the default of the host.
+        if os.environ.get("ZERLA_STORE"):
+            return os.environ["ZERLA_STORE"]
+        text = self.forge.file(self.reader, self.forge.registry, "zerla.toml")
+        found = tomllib.loads(text).get("archives", {}).get("store") if text else None
+        return found or ("registry" if self.forge.github else "archives")
+
+    def owner_repos(self, owner):
+        # The repositories of the owner of the registry: an organization, or on GitHub a user account.
+        if self.forge.github:
+            kind = (self.forge.api(self.reader, "GET", f"/users/{owner}") or {}).get("type")
+            if kind != "Organization":
+                mine = self.forge.login_of.get(self.reader, "").lower() == owner.lower()
+                return self.forge.every(self.reader, "/user/repos?affiliation=owner" if mine
+                                        else f"/users/{owner}/repos?type=owner")
+        return self.forge.every(self.reader, f"/orgs/{owner}/repos")
+
     def step_assets(self, s):
-        # The zips of the package in the archives of the organization: one per version of versions.toml, no other.
+        # The zips of the package: in the archives of the owner of the registry, or in the releases of the registry
+        # itself (store = "registry"); one per version of versions.toml, no other.
         org = self.forge.registry.split("/")[0]
         tag = s["package"].replace("/", "+")
-        found, repos, page = [], [], 1
-        while True:
-            batch = self.forge.api(self.reader, "GET", f"/orgs/{org}/repos?limit=50&page={page}") or []
-            repos += batch
-            if len(batch) < 50:
-                break
-            page += 1
+        found = []
+        if self.store() == "registry":
+            repos = [{"name": self.forge.registry.split("/")[1], "registry": True}]
+        else:
+            repos = self.owner_repos(org)
         for repo in repos:
-            if re.fullmatch(r".+-archive-\d{3}", repo["name"]):
+            if repo.get("registry") or re.fullmatch(r".+-archive-\d{3}", repo["name"]):
                 release = self.forge.api(self.reader, "GET",
                                          f"/repos/{org}/{repo['name']}/releases/tags/{urllib.parse.quote(tag)}")
                 found += [a["name"][:-4] for a in (release or {}).get("assets") or []]
@@ -313,7 +374,7 @@ def plan(name, scenario, names, log=print):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="The scenarios of the bot on a real Forgejo.")
+    parser = argparse.ArgumentParser(description="The scenarios of the bot on a real Forgejo, Gitea or GitHub.")
     parser.add_argument("scenarios", nargs="*", help="the names of scenarios/ to run (all of them by default)")
     parser.add_argument("--dry-run", action="store_true", help="print the plan, read and write nothing")
     args = parser.parse_args(argv)
@@ -333,7 +394,8 @@ def main(argv=None):
         return 0
     if not url or "ZERLA_REGISTRY" not in os.environ:
         raise SystemExit("ZERLA_FORGE_URL and ZERLA_REGISTRY are needed, and ZERLA_TOKEN_FILES")
-    forge = Forge(url, os.environ["ZERLA_REGISTRY"], read_tokens(os.environ.get("ZERLA_TOKEN_FILES")))
+    forge = Forge(url, os.environ["ZERLA_REGISTRY"], read_tokens(os.environ.get("ZERLA_TOKEN_FILES")),
+                  os.environ.get("ZERLA_API", ""))
     if not forge.tokens:
         raise SystemExit("ZERLA_TOKEN_FILES names no token file")
     forge.login_of = {user: forge.login(user) for user in forge.tokens}

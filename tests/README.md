@@ -72,12 +72,13 @@ nothing.
 
 A test that shows a bug of the bot, not yet fixed, is marked `expectedFailure` with a comment that names the bug.
 
-## On a real Forgejo
+## On a real host
 
-`live/run.py` runs the scenarios of `live/scenarios/` on a real host, with a registry made from this template and
-its workflows: it opens issues, pushes tags in a repository of a user, waits for the runs, then checks the answers,
-`versions.toml` and the zips of the archives. It is not part of `discover`, and writes on the host: a registry for
-tests, never the one of the users.
+`live/run.py` runs the scenarios of `live/scenarios/` on a real Forgejo, Gitea or GitHub, with a registry made from
+this template and its workflows: it opens issues, pushes tags in a repository of a user, waits for the runs, then
+checks the answers, `versions.toml` and the zips (in the archives, or in the releases of the registry with
+`store = "registry"`). It is not part of `discover`, and writes on the host: a registry for tests, never the one of
+the users.
 
 ```
 python tests/live/run.py --dry-run              # the plan of every scenario, nothing read or written
@@ -86,7 +87,9 @@ python tests/live/run.py two_requests           # one scenario
 
 | Variable | What |
 |---|---|
-| `ZERLA_FORGE_URL` | the host, `https://forge.example` |
+| `ZERLA_FORGE_URL` | the host, `https://forge.example` or `https://github.com` |
+| `ZERLA_API` | `github` or `forgejo`, only for a host whose address does not say it (GitHub Enterprise Server): `github.com` and `<name>.ghe.com` are GitHub, any other host Forgejo |
+| `ZERLA_STORE` | `archives` or `registry`, where the zips are checked; by default `[archives] store` of `zerla.toml` on `main`, else `registry` on GitHub and `archives` elsewhere |
 | `ZERLA_REGISTRY` | the registry, `<org>/<repository>` |
 | `ZERLA_BOT` | the account of the bot: its comments are the answers |
 | `ZERLA_TOKEN_FILES` | `user=path` pairs, separated by `;` on Windows and `:` elsewhere: the file of each user holds its token |
@@ -99,3 +102,17 @@ address or a command line. A scenario is a TOML file: `about`, then `[[step]]` t
 once), `versions` (`versions.toml` on `main`, no `[refused]` or `[failed]` line for a published tag), `assets` (one zip
 per version). `{run}` is an id of the run, so the names of a scenario are new each time; `{host}`, `{forge}`,
 `{registry}`, `{bot}` and `{user.<name>}` (the login of a user of `ZERLA_TOKEN_FILES`) are filled in every string.
+
+On GitHub: a registry made from the template in an organization or a user account, its Actions on, its branch
+`pages` served or not (the scenarios do not read the site). Each user of `ZERLA_TOKEN_FILES` has a token of its own
+that creates repositories in its account and opens issues on the registry (a classic token with `repo` and
+`workflow`, or a fine-grained one with Administration, Contents and Issues read and write on its own repositories
+and Issues on the registry); the token of the user that dispatches `round` also needs Actions read and write on the
+registry. `admin` is not used on GitHub. `ZERLA_BOT` is `github-actions[bot]` when the registry runs with the token
+of the workflow (`store = "registry"` without `ZERLA_BOT_TOKEN`), else the login of the account of the bot:
+
+```
+export ZERLA_FORGE_URL=https://github.com ZERLA_REGISTRY=acme/zerla-test ZERLA_BOT='github-actions[bot]'
+export ZERLA_TOKEN_FILES=anna=/home/me/tokens/anna:bob=/home/me/tokens/bob
+python tests/live/run.py register_publish
+```
