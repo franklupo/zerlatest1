@@ -8,10 +8,12 @@ publish with an issue and a git tag, and `maola deps add` reads your registry.
 
 What you need:
 
-- an organization (or account) on the host that owns the registry and its archives: the archive repositories live
-  there, so keep it for the registry, or accept them next to your other repositories. The bot creates them when it
-  may; else a maintainer creates each one by hand when the bot asks ("The archives by hand", below);
-- a bot identity with a token (below, per host);
+- an organization (or account) on the host that owns the registry. With `store = "archives"` (the default on Forgejo
+  and Gitea) it owns the archive repositories too, so keep it for the registry, or accept them next to your other
+  repositories: the bot creates them when it may, else a maintainer creates each one by hand when the bot asks ("The
+  archives by hand", below). With `store = "registry"` (the default on GitHub) the zips are releases of the registry
+  itself, and no other repository is made;
+- a token for the bot (below, per host): on GitHub with `store = "registry"`, the token of the workflow is enough;
 - somewhere to serve the branch `pages` (below, per host);
 - optional, a domain for the site and the index.
 
@@ -20,7 +22,8 @@ What you need:
 | Forgejo | tried: Forgejo 15 with forgejo-runner 12, the whole flow |
 | Gitea | the same API and workflows as Forgejo; not tried |
 | Codeberg | Forgejo: the same token and workflows; runners and Pages to check |
-| GitHub | not yet: the workflows run there, but the bot speaks the API of Forgejo and Gitea (`/api/v1`, uploads, paging) |
+| GitHub | the bot speaks its REST API (v0.3.12), both stores, an organization or a user account; tried with the fake host of the tests, not yet on github.com |
+| GitHub Enterprise | `<name>.ghe.com` as GitHub; a GitHub Enterprise Server with `api = "github"` in `[registry]`; not tried |
 | GitLab | not supported yet (see the end) |
 
 ## 1. Make the repository
@@ -44,8 +47,9 @@ workflows start and stop at once: nothing runs.
 ## 3. Give the bot a token
 
 The bot pushes to this repository (`main`, `stats`, `pages`), uploads the zips, answers and closes issues, and,
-when it may, creates the archive repositories. Store its token as the secret **`ZERLA_BOT_TOKEN`**, on the
-organization or on this repository. git takes it from the environment of the job, as an `http.extraHeader` for the
+with `store = "archives"` when it may, creates the archive repositories. Store its token as the secret
+**`ZERLA_BOT_TOKEN`**, on the organization or on this repository. Without the secret the workflows give the bot the
+token of the workflow (`github.token`): enough on GitHub with `store = "registry"`, not elsewhere. git takes it from the environment of the job, as an `http.extraHeader` for the
 host of the registry only (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>`): never in a command line,
 which any process of the runner can read, nor in the address of `origin`.
 
@@ -74,21 +78,50 @@ may own repositories in the organization, leave it out when only people may.
 
 ### GitHub
 
-The `GITHUB_TOKEN` of a workflow cannot create repositories nor write to another one, so the bot needs its own token.
-A fine-grained personal access token of a bot account:
+Where the zips go decides the token: `store` of `[archives]` in `zerla.toml` ([configuration](configuration.md)).
+The registry repository is public: `maola` reads its site and downloads its zips without a token.
 
-1. A bot account, member of the organization; allowed to create repositories in it, optional.
-2. The organization allows fine-grained tokens (Settings, Personal access tokens).
-3. As the bot: a fine-grained token, resource owner the organization, **All repositories**, with:
+**`store = "registry"`, the default: no token to make.** The zips are releases of the registry repository, and the
+token of the workflow writes them. The workflows take `${{ secrets.ZERLA_BOT_TOKEN || github.token }}` and ask for
+`contents: write` and `issues: write` themselves (`permissions:`), so nothing is stored:
+
+1. Settings, Actions, General: Actions allowed. When the organization keeps the token of the workflows read-only and
+   forbids more, allow read and write there.
+2. Same page, **Allow GitHub Actions to create and approve pull requests**: `update.yml` opens its pull request with
+   it. GitHub refuses the token of a workflow a push that changes `.github/workflows/`: a version of Zerla that
+   changes a workflow fails its push, and a maintainer merges it by hand ([update](update.md)), or the registry
+   stores a `ZERLA_BOT_TOKEN` with the permission Workflows.
+3. The answers are written by `github-actions[bot]`.
+
+Two limits of the token of a workflow. It may read a repository of a package, but GitHub shows who writes to it only
+to an account that writes to it: a `register` is taken from the owner of the repository (a user account) only, and a
+repository of an organization needs a `ZERLA_BOT_TOKEN` whose account writes to it (a member of a team with Write).
+It makes 1,000 calls an hour (GitHub Enterprise Cloud 15,000), a personal token 5,000: past the limit the bot waits
+what GitHub says, at most 5 minutes a time, else the run fails and the next round goes on.
+
+**`store = "archives"`: a fine-grained token.** The zips go to `<name>-archive-NNN` next to the registry, as on
+Forgejo. The token of a workflow cannot write to another repository nor create one, so the bot needs
+`ZERLA_BOT_TOKEN`:
+
+1. In an organization: a bot account, member of the organization; allowed to create repositories in it (Settings,
+   Member privileges), optional. The organization allows fine-grained tokens (Settings, Personal access tokens).
+2. As the bot: a fine-grained token, resource owner the organization, **All repositories** (so it reaches the
+   archives it creates later), with:
 
    | Permission | Access | For |
    |---|---|---|
    | Administration | Read and write | optional: create the archive repositories |
-   | Contents | Read and write | push the branches, releases, the zips |
-   | Issues | Read and write | answer and close the requests |
+   | Contents | Read and write | push `main`, `stats`, `pages`; the releases and the zips |
+   | Issues | Read and write | answer, label and close the requests; the issue for the maintainers |
+   | Pull requests | Read and write | the pull request of `update.yml` |
+   | Workflows | Read and write | `update.yml` pushes a version of Zerla that changes `.github/workflows/` |
    | Metadata | Read | required by GitHub |
 
-4. Organization, Settings, Secrets and variables, Actions: `ZERLA_BOT_TOKEN` with the token.
+3. Organization, Settings, Secrets and variables, Actions: `ZERLA_BOT_TOKEN` with the token.
+
+In a user account the registry and its archives belong to the user, and the token is of that user: a fine-grained
+token, resource owner the user, All repositories, the same permissions, stored in the registry as
+`ZERLA_BOT_TOKEN`. The bot lists and creates the archives as that user (`/user/repos`), and answers with its name.
 
 A fine-grained token expires (the organization sets how long): write the date down. A GitHub App does not expire and
 does not need an account; the workflows will take its token with `actions/create-github-app-token` in a later version.
@@ -108,9 +141,9 @@ What a maintainer does:
 - **Forgejo, Gitea, Codeberg**: in the organization, New repository, the name the issue says, **Initialize
   repository** checked (a README), default branch `main`. The team of the bot writes to it: a team with access to all
   repositories does already; else add the repository to the team.
-- **GitHub**: in the organization, New repository, the name the issue says, **Add a README file**, default branch
-  `main`. The token of the bot reaches it: a token on **All repositories** does already; else add the repository to
-  the token.
+- **GitHub** (`store = "archives"`): in the organization, or in the user account that owns the registry, New
+  repository, the name the issue says, public, **Add a README file**, default branch `main`. The token of the bot
+  reaches it: a token on **All repositories** does already; else add the repository to the token.
 
 The next round of the tags (`scan.yml`, every 30 minutes, or by hand) sees it, publishes the versions that waited,
 closes their requests, and closes the issue. The bot uses a repository with that name only when it holds nothing but
@@ -123,7 +156,9 @@ or delete it, and the issue closes at the next round.
 The workflows are in `.github/workflows/`. GitHub reads that folder; Forgejo and Gitea read it too when the repository
 has no `.forgejo/workflows/` or `.gitea/workflows/`. They run on `ubuntu-latest` and need `git` and `python3`.
 
-- **GitHub**: Actions is on by default. Nothing to do.
+- **GitHub**: Actions is on by default, with the hosted runners of `ubuntu-latest`. A schedule runs only on the
+  default branch, and in a public repository GitHub turns the schedules off after 60 days without activity: if
+  it happens, turn them on again in the tab Actions.
 - **Forgejo and Gitea**: enable Actions on the instance and on the repository, and register a runner with the label
   `ubuntu-latest` on an image with `bash`, `git` and `python3`. The workflows have only `run` steps, no action in
   JavaScript, so they need no Node: `runner/Dockerfile` is Alpine with those three and the certificates, 93 MB
@@ -145,8 +180,10 @@ has no `.forgejo/workflows/` or `.gitea/workflows/`. They run on `ubuntu-latest`
 The bot writes the index and the site to the branch `pages` on the first run. Serve it at the address of `pages` in
 `zerla.toml`.
 
-- **GitHub**: Settings, Pages, Deploy from a branch, `pages`, `/ (root)`. A custom domain: write it there, and a
-  `CNAME` record to `<organization>.github.io`.
+- **GitHub**: Settings, Pages, Source **Deploy from a branch**, branch `pages`, folder `/ (root)`. `pages` of
+  `zerla.toml` is `https://<owner>.github.io/<repository>`, the owner an organization or a user account; a custom
+  domain: write it there, and a `CNAME` record to `<owner>.github.io`. The page reads a README not on `pages` from
+  `raw.githubusercontent.com`, which allows other origins: no proxy is needed.
 - **Codeberg**: Codeberg Pages serves the branch `pages`: `https://<organization>.codeberg.page/<repository>/`.
 - **Forgejo and Gitea**: they have no Pages. Put a static server in front of the raw files of the branch: it must set
   the type from the extension (the raw files come as `text/plain` with `nosniff`) and allow other origins. It also
@@ -221,9 +258,10 @@ In the `config.toml` of each user (or of the machines of the company), the owner
 
 1. Run `scan.yml` by hand: it ends green and the branch `pages` appears, with `config.json`.
 2. Open `<pages>/config.json`: it answers with the name of the registry.
-3. Publish a first package ([publish](publish.md)): the issue gets `published <name> <version>`, and
-   `<name>-archive-001` appears with its release. Without the permission to create repositories, the request waits
-   and the bot opens `needs <name>-archive-001`: create it ("The archives by hand"), and the next round publishes.
+3. Publish a first package ([publish](publish.md)): the issue gets `published <name> <version>`, and the release of
+   the package appears: in the registry itself with `store = "registry"`, else in `<name>-archive-001`. Without the
+   permission to create repositories, the request waits and the bot opens `needs <name>-archive-001`: create it
+   ("The archives by hand"), and the next round publishes.
 4. Run `stats.yml` by hand: the branch `stats` appears.
 
 ## GitLab

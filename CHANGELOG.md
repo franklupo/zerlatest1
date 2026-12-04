@@ -3,6 +3,15 @@
 
 # Changelog
 
+## v0.3.12
+
+- The bot speaks the REST API of GitHub, chosen from the host of the registry: `github.com` and `<name>.ghe.com`, or a GitHub Enterprise Server with `api = "github"` in `[registry]` of `zerla.toml`. Forgejo and Gitea keep `/api/v1` and every call as before. On GitHub: the headers of its API (`Bearer`, `application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`), lists by `per_page` and the `Link` header, the zips to the `upload_url` of a release as bytes and read back by the id of the asset, a 422 `already_exists` for a zip, a release or a label taken by another run read again, the pull requests left out of the issues, labels by name, a reopen from the event `reopened`, the permission of a collaborator instead of teams, a registry of a user account (`/user/repos`), and `github-actions[bot]` as the bot when the token is the one of the workflow (docs/how-it-works.md, "The API of the host").
+- A rate limit of GitHub (403 or 429 with `Retry-After`, or `x-ratelimit-remaining` 0 and `x-ratelimit-reset`) is waited, at most 300 seconds and 3 times a call, then the call fails with the time still to wait and the next round goes on.
+- `store` in `[archives]` of `zerla.toml`: `"registry"` keeps the zips in the releases of the registry repository, so on GitHub the token of the workflow is enough and no archive repository nor issue for the maintainers is made; `"archives"` is the way of before, `<name>-archive-NNN`. The default is `"registry"` on GitHub and `"archives"` on Forgejo and Gitea, so a registry there changes nothing (docs/configuration.md).
+- The workflows take `${{ secrets.ZERLA_BOT_TOKEN || github.token }}` and ask for `contents: write` and `issues: write` (`update.yml` also `pull-requests: write`): a registry on GitHub with `store = "registry"` runs with no secret. docs/setup.md says the fine-grained token of `store = "archives"`, its exact permissions, Pages from the branch `pages`, and a user account or an organization.
+- On GitHub the page reads the README of a version from `raw.githubusercontent.com`, its link goes to `/tree/<commit>/`.
+- `tests/test_github.py` and the GitHub flavour of the fake host; `tests/live/run.py` runs its scenarios on `github.com` too (tests/README.md).
+
 ## v0.3.11
 
 - The secret of the bot is `ZERLA_BOT_TOKEN`, the token of the bot of Zerla, no longer `REGISTRY_TOKEN`. A registry adds the secret with the new name before it takes this version, and removes the old one after (docs/setup.md).

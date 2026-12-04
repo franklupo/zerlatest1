@@ -9,6 +9,7 @@ name = "my-registry"                    # shown by the site; the archives are my
 pages = "https://registry.example.org"  # where the branch "pages" is served: maola reads <pages>/config.json
 official = ""                           # names only the owner of this repository publishes, "maola/pkg/"; "" for none
 maintainers = []                        # accounts the bot mentions when it needs them, ["anna", "bob"]: the host mails them
+# api = "github"                        # only for a GitHub Enterprise Server: the API the bot speaks, else from the host
 
 [packages]
 max_size_mb = 10                        # the most a zip of a version can weigh
@@ -17,6 +18,7 @@ max_size_mb = 10                        # the most a zip of a version can weigh
 # "acme.example" = ["acme"]             # the domain belongs to these accounts: no other proof is asked
 
 [archives]
+# store = "registry"                    # where the zips go: "registry" (default on GitHub), "archives" (default elsewhere)
 max_packages = 10000                    # after this, a new package goes to a new archive
 max_size_mb = 51200                     # when the zips of an archive would pass this, the archive closes
 

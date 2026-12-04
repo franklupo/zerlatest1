@@ -105,10 +105,9 @@ per version). `{run}` is an id of the run, so the names of a scenario are new ea
 
 On GitHub: a registry made from the template in an organization or a user account, its Actions on, its branch
 `pages` served or not (the scenarios do not read the site). Each user of `ZERLA_TOKEN_FILES` has a token of its own
-that creates repositories in its account and opens issues on the registry (a classic token with `repo` and
-`workflow`, or a fine-grained one with Administration, Contents and Issues read and write on its own repositories
-and Issues on the registry); the token of the user that dispatches `round` also needs Actions read and write on the
-registry. `admin` is not used on GitHub. `ZERLA_BOT` is `github-actions[bot]` when the registry runs with the token
+that creates repositories in its account, pushes to them, and opens issues on the registry: a classic token with
+`repo` (a fine-grained token reaches the repositories of one owner only, so it fits when the registry is of the same
+account). The user that dispatches `round` also writes to the registry (Actions). `admin` is not used on GitHub. `ZERLA_BOT` is `github-actions[bot]` when the registry runs with the token
 of the workflow (`store = "registry"` without `ZERLA_BOT_TOKEN`), else the login of the account of the bot:
 
 ```

@@ -14,7 +14,8 @@ this repository (main)   packages/<name>/package.toml, versions.toml      <- the
       |
       |  the bot packs the folder at the tag, checks it, uploads the zip
       v
-<name>-archive-001, ...  one release per package, one zip per version      <- the archives
+<name>-archive-001, ...  one release per package, one zip per version      <- the archives (store = "archives")
+  or this repository     the same releases in the registry itself          <- store = "registry"
       |
       |  the bot writes the index; every night, the downloads
       v
@@ -29,6 +30,29 @@ maola deps add maola/pkg/cli          the site
 They are in `.github/workflows/`, the folder GitHub reads; Forgejo and Gitea read it too when they have no folder of
 their own. They run on `ubuntu-latest` (on Forgejo and Gitea, register the runner with that label) and take the host
 and the repository from the workflow (`github.server_url`, `github.repository`), so the same files run everywhere.
+The token is the secret `ZERLA_BOT_TOKEN`, or, without it, the token of the workflow (`github.token`): on GitHub
+with `store = "registry"` that is enough, and `permissions:` gives it `contents: write` and `issues: write`
+(`update.yml` also `pull-requests: write`).
+
+### The API of the host
+
+The bot speaks the API of the host of the registry. On `github.com`, on `<name>.ghe.com`, and on a GitHub Enterprise
+Server named by `api = "github"` in `[registry]`, it is the REST API of GitHub (`api.github.com`, or `/api/v3`),
+version `2022-11-28`; anywhere else the API of Forgejo and Gitea (`/api/v1`). What differs:
+
+| What | Forgejo, Gitea | GitHub |
+|---|---|---|
+| a list | `limit` and `page`, until a page is short | `per_page=100`, then the next page the `Link` header names |
+| the zip | a form to `/releases/<id>/assets` | the bytes to the `upload_url` of the release (`uploads.github.com`) |
+| a zip read back | `/attachments/<uuid>` | `/releases/assets/<id>` as `application/octet-stream`; the redirect to its storage goes without the token |
+| a second zip of one name | taken, then the newer deleted after the upload | refused with 422 `already_exists`: the run reads the other zip, the same files are taken |
+| the issues | `type=issues`, `created_by` | the pull requests are dropped from the list, `creator` |
+| a label | by id, color `#rrggbb` | by name, color `rrggbb`; a label made meanwhile (422) is read again |
+| a reopen | the timeline type `reopen` | the timeline event `reopened` |
+| who writes to a repository | the collaborators, else the owner or a team that writes to it | the permission of the collaborator; when GitHub does not show it (the bot does not write to the repository), the owner only |
+| the account of the bot | `GET /user` | `GET /user`; with the token of the workflow, `github-actions[bot]` |
+| the archives | of the organization | of the organization, or of a user account (`/user/repos`, with the token of that user) |
+| a rate limit | not waited | 403 or 429 with `Retry-After`, or `x-ratelimit-remaining` 0 and `x-ratelimit-reset`: the call waits what the host says, at most 300 seconds and 3 times, a write too (GitHub refused it before doing anything); a longer wait fails the call, and the next round tries again |
 
 | Workflow | When | What |
 |---|---|---|
@@ -116,6 +140,14 @@ packed"; a refusal lists every problem of the files at once.
 
 ## The archives
 
+Where the zips go is `store` of `[archives]` in `zerla.toml`. With `"registry"`, the default on GitHub, they are
+releases of the registry repository itself: one repository, never full nor closed, no archive to make and no issue
+for the maintainers; the limits of `[archives]` and `archives.toml` do not apply, and a release of a package holds at
+most 1000 zips (a 1001st version is an error of the job: the registry moves to `"archives"`). A release of a package
+is never marked `Latest` (`make_latest = false`), and the downloads count only the releases of packages. With
+`"archives"`, the default on Forgejo and Gitea, they are the repositories `<name>-archive-NNN`, as below. The rest
+of this section holds for both.
+
 A release per package, its name with `+` for `/` (`maola+pkg+cli`), a file per version (`0.1.0.zip`). A new package
 goes to the last open archive; a package keeps its archive until that archive closes, then goes on in the last one.
 An archive closes when its zips would pass `max_size_mb`, or when a maintainer writes it in `archives.toml`: when the
@@ -143,6 +175,9 @@ Runs of the same new package create its release together: the host takes one and
 4, 8 and 16 seconds, 60 seconds at most in all, and goes on with it; only a release still missing fails the run. A
 tag names one release on every host (Forgejo and Gitea keep one release per tag, GitHub refuses a second), so two
 releases of one package never exist; two zips of one version in it are handled after the upload: the older stays.
+On GitHub a second zip of one name is refused with 422: the run reads the zip of the other, takes it when it holds
+the same files, and fails when it does not; a zip the other left half uploaded is deleted, and the next round
+uploads it again.
 
 A release with no zip is never left behind. When the upload of a zip fails (the host timed out, or refused it), the
 run deletes the release it made itself for it, unless a zip reached it meanwhile. Before it makes a release, a run
@@ -170,6 +205,8 @@ latest version depends on it: the highest stable version not yanked, else the hi
 precedence; an older version of them does not count. A name registered with no version yet is not in `search.json`
 (its `registered` lists it): `index/<name>.json` has no versions, and its page says it is registered, with no
 version yet.
+The README of a version not on `pages` is read by the page from the host: on GitHub from `raw.githubusercontent.com`
+at the commit, which allows other origins; on Forgejo and Gitea through `/forge/` of the pages host (docs/setup.md).
 Its script is `site/app.js`, a file and not a script inside the page, so a Content-Security-Policy of `script-src 'self'`
 holds (docs/setup.md).
 

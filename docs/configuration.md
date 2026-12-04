@@ -13,6 +13,7 @@ repository) comes from the workflow, never from here. A push that changes it wri
 | `name` | required | the name in the header and in `config.json`; the archives are `<name>-archive-001`, `002`, ... |
 | `pages` | required | the address where the branch `pages` is served: `maola` reads `<pages>/config.json` |
 | `official` | `""` | a prefix only the owner of the registry publishes (`maola/pkg/` for Maola); `""` for none |
+| `api` | from the host | the API of the host: `"github"` or `"forgejo"` (`"gitea"` the same). Write it only for a GitHub Enterprise Server, whose address says nothing: `github.com` and `<name>.ghe.com` are GitHub, any other host Forgejo and Gitea |
 | `maintainers` | `[]` | user names of the host, without `@`: the issue the bot opens for the maintainers (an archive to create by hand) mentions each one, in its body and in every update, so the host mails them; empty, only who watches the repository is told. An entry with `@` or a space is an error of the job, and is not mentioned |
 
 ## `[packages]`
@@ -47,10 +48,18 @@ Names under `official` of `[registry]` need no proof: their repository is under 
 
 | Key | Default | What it changes |
 |---|---|---|
-| `max_packages` | `10000` | after this many, a new package goes to a new archive; the packages already there stay |
-| `max_size_mb` | `51200` | when the zips of an archive would pass this, the archive closes and the next one opens |
+| `store` | `"registry"` on GitHub, `"archives"` elsewhere | where the zips go: `"registry"`, the releases of the registry repository itself; `"archives"`, the repositories `<name>-archive-NNN` of the owner of the registry |
+| `max_packages` | `10000` | after this many, a new package goes to a new archive; the packages already there stay. Not with `"registry"` |
+| `max_size_mb` | `51200` | when the zips of an archive would pass this, the archive closes and the next one opens. Not with `"registry"` |
 
-Past 80% of either limit, the bot creates the next archive before it is needed; without the permission to create
+`"registry"` needs no repository but the registry: on GitHub the token of the workflow writes its releases, and no
+`ZERLA_BOT_TOKEN` is needed ([setup](setup.md)). A release holds at most 1000 zips, so a package has at most 1000
+versions there. `"archives"` spreads the zips over repositories that the bot creates, or a maintainer by hand, and
+needs a token that writes to them (`ZERLA_BOT_TOKEN`). A registry that changes `store` keeps the versions published
+before where they are: their addresses are in `versions.toml`; the new versions go to the new place, and the
+downloads count only the new place.
+
+The rest of this section is for `"archives"`. Past 80% of either limit, the bot creates the next archive before it is needed; without the permission to create
 repositories it asks the maintainers in an issue ([setup](setup.md), "The archives by hand").
 
 An archive also closes when a maintainer writes it in `archives.toml`, the answer when the host refuses a zip:
