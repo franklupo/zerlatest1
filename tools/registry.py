@@ -433,8 +433,11 @@ def bad_path(path):
     # Why a path of the tree cannot go in a zip, or None. Git on Linux takes names that an extractor reads as a way
     # out of the folder, or that Windows cannot write: a backslash is a separator, ".." climbs, ":" names a drive or
     # a stream, "con" is a device, a name that ends with a dot or a space loses it.
-    if any(ord(c) < 32 or c == "\x7f" for c in path):
-        return f"{path!r} has a control character"
+    bad = next((c for c in path if ord(c) < 32 or c == "\x7f"), None)
+    if bad:
+        # Quoted as the other paths, each control character shown as U+FFFD: an answer never carries one.
+        shown = "".join("\ufffd" if ord(c) < 32 or c == "\x7f" else c for c in path)
+        return f"`{shown}` has a control character, U+{ord(bad):04X}"
     if not path or path.startswith("/"):
         return f"`{path}` is not a portable path"
     if len(path) > MAX_PATH:
@@ -1672,12 +1675,21 @@ def merge_versions(name):
     for table in (refusals, failures):
         for tag in [t for t in table if t in published_tags]:
             del table[tag]
+    drop_superseded(refusals, mine["versions"].values())
     write_versions(name, versions, refusals, failures)
     if mine["archive"]:
         package = read_toml(os.path.join(package_dir(name), "package.toml"))
         if package.get("archive") != mine["archive"]:
             package["archive"] = mine["archive"]
             write_package(name, package)
+
+
+def drop_superseded(refusals, published):
+    # A refusal of another tag at the commit of a version this run published goes: the same files are published
+    # (a package whose folder moved published json/v0.1.0 where v0.1.0 was refused, and kept the refusal).
+    commits = {entry.get("commit") for entry in published if entry.get("commit")}
+    for tag in [t for t, entry in refusals.items() if entry.get("commit") in commits]:
+        del refusals[tag]
 
 
 def published_meanwhile(name, result, fetch=False):
@@ -1796,6 +1808,7 @@ def publish(name, package, directory, tag, version, seen, result):
         versions[version] = version_entry(tag, commit, files_hash, url, kept, date, manifest, files)
         refusals.pop(tag, None)
         failures.pop(tag, None)
+        drop_superseded(refusals, [versions[version]])
         write_versions(name, versions, refusals, failures)
         mine = decisions(name)
         mine["versions"][version] = versions[version]
@@ -3011,8 +3024,10 @@ def request(number):
         others = {line.rsplit(" ", 1)[0] for line in result["others"]}
         close_published(result["others"], skip=number, names={name} | others)
     except Refused as reason:
-        # A refusal is an answer, not a failure of the bot: the job ends well, and only ERRORS fail it.
-        comment(number, f"error: {reason}", close=False)
+        # A refusal is an answer, not a failure of the bot: the job ends well, and only ERRORS fail it. A register of a
+        # name another request took is closed: nothing of it changes by itself.
+        taken = word == "register" and re.search(r" is already registered by #\d+$", str(reason)) is not None
+        comment(number, f"error: {reason}", close=taken)
     except Exception as error:
         # Not a refusal: the request stays open, and the maintainers read the log of the job.
         comment(number, f"error: the bot failed, the maintainers see it: {failure(error)}", close=False)

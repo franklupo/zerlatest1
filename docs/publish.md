@@ -125,7 +125,7 @@ the package published since you opened it, whoever published it, once: a request
 label `waiting` is told too, and loses the label. A `register` whose run stopped before it answered is answered by
 the round, at most about 45 minutes later. A `register` the bot refused (a name of
 another account, a name taken) is never closed by a version of that name. Of two registers of one name opened
-together, the second gets `<name> is already registered by #<number of the first>`. A `register` that took its name,
+together, the second gets `<name> is already registered by #<number of the first>`, and is closed. A `register` that took its name,
 reopened, reads the tags as `version <name>` does. A request closed meanwhile gets no answer
 of its own run, and the bot never says the same text twice on one issue.
 
@@ -200,7 +200,8 @@ paths from that folder. Nothing else: not the files git ignores, not the history
 - Only plain files: a link or a submodule is refused.
 - At most 20,000 files, and a zip of at most `max_size_mb` of the registry (10 MB by default); the files weigh at
   most 10 times that unpacked.
-- A path is UTF-8, at most 200 characters, with no control character, none of `< > : " | ? * \`, no part `.` or
+- A path is UTF-8, at most 200 characters, with no control character (the refusal shows it as `�` and names
+  it, U+0007), none of `< > : " | ? * \`, no part `.` or
   `..`, no name that ends with a dot or a space, no name Windows keeps for a device (`con`, `aux.txt`, `com1`).
 - Two paths that are one file on Windows or macOS (`Doc/a.md` and `doc/a.md`, two Unicode forms of one name) are
   refused.

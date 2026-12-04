@@ -185,7 +185,7 @@ It stays open only when this run refused or failed something; a version publishe
 closes it, and the bot says `published` once on each request. A `register` closes this way only when the bot took it (its
 answer says `registered <name>:`): a `register` the bot refused stays as it is, and of two registers of one name
 opened together, the one that lost the name is answered by its own run, `<name> is already registered by #<number>`,
-never closed by the `published` of the other. The commit of a register names its issue, `Register <name> (#<number>)`:
+and closed: never by the `published` of the other. Any `register` refused this way is closed. The commit of a register names its issue, `Register <name> (#<number>)`:
 the refusal reads it from `main`. A `register` that took its name, reopened, reads its tags as a `version` request. Right before an answer the bot reads the issue again: closed by another run meanwhile, it
 says nothing; the same text is never said twice. Two runs that answer in the same second both look before either
 posts: after its post each reads the comments again, and the one whose comment has the same text as an older comment
@@ -241,6 +241,8 @@ by lines of text, then commits again:
 
 - a version already on `main` stays as it is: a version never changes;
 - a published version wins over a `[refused]` or `[failed]` entry of its tag, of this run or another: that entry goes;
+- a version published by this run also removes a `[refused]` entry of another tag at its commit: the same files are
+  published (a package whose folder moved, published as `json/v0.1.0` where `v0.1.0` was refused);
 - a refusal or a failure of this run is written only for a tag whose version is not on `main`; a failure is not
   written over a refusal of the same commit, nor over a failure of the same commit with more tries.
 
