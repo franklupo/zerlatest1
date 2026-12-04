@@ -3,6 +3,14 @@
 
 # Changelog
 
+## v0.3.10
+
+- A tag belongs to the package whose folder is its longest prefix: the package at the root reads only `v<version>`, a package in a folder only `<folder>/v<version>`. `v2/v1.0.0` (a tag of the folder `v2`) is no longer refused as a version of the root, nor `a/v1/v1.0.0` as a version of `a` (docs/publish.md).
+- A number of a version compares by its length and its text, never through `int()`: a tag with a number of more than 4300 digits no longer stops the round of every package. A version with a number of more than 20 digits (MAJOR, MINOR, PATCH or a numeric pre-release identifier) is refused, with its reason (docs/publish.md).
+- An address of `maola.toml` that cannot be parsed (a bracket not closed, `https://[`) is refused as the other bad addresses, listed with the other problems of the manifest, no longer a failure of the host tried again every round.
+- `stats` reads the downloads again at each try, and a total is the larger of the branch and the read: a run rejected at its push no longer writes older totals over newer ones, and no download is counted twice (docs/how-it-works.md).
+- `.github/workflows/tests.yml` runs the tests of the bot on each push and pull request of Zerla, with `python3` and git only; in a registry, which has a `zerla.toml`, it ends at once (tests/README.md).
+
 ## v0.3.9
 
 - A request is told what `main` owes it, not what its run saw: the versions of its package published on `main` since the issue was opened and not yet said by the bot on it. Every round reconciles every open request, and every closed request still labelled `waiting` (told, label off), at its start and at its end; a `register` whose commit `Register <name> (#<number>)` is on `main` with no answer of the bot for 15 minutes gets the answer of its cancelled run. A request no longer says `nothing new` when its clone already held the versions another run published for it, and no request stays open with no answer after a cancelled run (docs/how-it-works.md, "The answers come from `main`").
