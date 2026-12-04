@@ -168,3 +168,63 @@ class UpdateKeepsTheReadme(BotTest):
                                                   cwd=self.work))
         self.assertIn("v0.0.2", sh("git", "--git-dir", self.origin, "show", "zerla-v0.0.2:CHANGELOG.md", cwd=self.work))
 
+
+
+class RepositoryFields(BotTest):
+    # The website of the repository of the registry is its site; its description, when empty, the tagline.
+    def bot(self, github=False):
+        from support.host import FakeHost
+        where = {"forge": "https://github.com"} if github else {}
+        r, _ = self.registry(**where)
+        r.CONFIG["site"] = {"tagline": "The packages of Acme"}
+        host = FakeHost(github=github).install(r)
+        host.patched = []
+        host.on("PATCH", r"^/repos/acme/reg$", lambda method, path, body: host.patched.append((path, body)))
+        return r, host, host.repos["acme/reg"]
+
+    def patches(self, host):
+        return host.patched
+
+    def test_both_set_on_forgejo_and_github(self):
+        for github in (False, True):
+            with self.subTest(github=github):
+                r, host, repo = self.bot(github)
+                r.repository_fields()
+                key = "homepage" if github else "website"
+                self.assertEqual(self.patches(host), [("/repos/acme/reg", {key: "http://pages.test",
+                                                                           "description": "The packages of Acme"})])
+                self.assertEqual((repo["website"], repo["description"]), ("http://pages.test", "The packages of Acme"))
+                r.repository_fields()
+                self.assertEqual(len(self.patches(host)), 1, "nothing to change the second time")
+
+    def test_a_description_is_kept(self):
+        r, host, repo = self.bot()
+        repo["description"] = "Ours"
+        repo["website"] = "http://pages.test/"
+        r.repository_fields()
+        self.assertEqual(self.patches(host), [])
+        repo["website"] = "http://old.test"
+        r.repository_fields()
+        self.assertEqual(self.patches(host), [("/repos/acme/reg", {"website": "http://pages.test"})])
+        self.assertEqual(repo["description"], "Ours")
+
+    def test_no_tagline_no_description(self):
+        r, host, repo = self.bot()
+        r.CONFIG["site"] = {}
+        r.repository_fields()
+        self.assertEqual(self.patches(host), [("/repos/acme/reg", {"website": "http://pages.test"})])
+
+    def test_a_refusal_is_not_an_error_of_the_round(self):
+        for code in (403, 404):
+            with self.subTest(code):
+                r, host, repo = self.bot(github=True)
+                host.fail("PATCH", r"^/repos/acme/reg$", code)
+                r.repository_fields()
+                self.assertEqual(r.ERRORS, [])
+                self.assertEqual(repo["website"], "")
+
+    def test_another_failure_is(self):
+        r, host, _ = self.bot()
+        host.fail("PATCH", r"^/repos/acme/reg$", 422)
+        with self.assertRaises(r.HostError):
+            r.repository_fields()

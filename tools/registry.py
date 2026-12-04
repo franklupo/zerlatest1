@@ -2738,6 +2738,30 @@ def registry_readme():
     return True
 
 
+def repository_fields():
+    # The repository of the registry links its site: its website (homepage on GitHub) is pages when it differs, and
+    # its description, when empty, the tagline. A token that may not change the repository (403, the token of a
+    # workflow on GitHub) or does not see it (404) is not an error of the round: it is said, and the round goes on.
+    info = api("GET", f"/repos/{ORG}/{REGISTRY}") or {}
+    key = "homepage" if GITHUB else "website"
+    change = {}
+    if (info.get(key) or "").rstrip("/") != PAGES:
+        change[key] = PAGES
+    tagline = CONFIG.get("site", {}).get("tagline", "")
+    if tagline and not (info.get("description") or "").strip():
+        change["description"] = tagline
+    if not change:
+        return
+    try:
+        api("PATCH", f"/repos/{ORG}/{REGISTRY}", change)
+    except HostError as error:
+        if error.code not in (403, 404):
+            raise
+        print(f"note: the {' and the '.join(change)} of the repository are not set, the token may not: {error}")
+        return
+    print(f"the {' and the '.join(change)} of the repository are set")
+
+
 def site_config(site):
     # [site] of zerla.toml: every key optional. The logo is a file of the registry, copied to pages as brand.<ext>.
     config = CONFIG.get("site", {})
@@ -3586,6 +3610,10 @@ if __name__ == "__main__":
             registry_readme()
         except Exception as error:
             ERRORS.append(f"the README of the registry is not written: {failure(error)}")
+        try:
+            repository_fields()
+        except Exception as error:
+            ERRORS.append(f"the website of the repository is not set: {failure(error)}")
         result = scan(sys.argv[2] if len(sys.argv) > 2 else None)
         published = result["published"]
         print("\n".join(published + result["refused"] + result["unreadable"]))

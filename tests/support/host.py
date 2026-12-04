@@ -12,7 +12,7 @@
 # list of the issues, 422 for a name already taken (a release, a label, a repository, an asset), labels named by name
 # and colors without #, the permission of a collaborator instead of teams, the type of an account, an asset by its id,
 # a reopen as the event "reopened", the message of a commit in commit.commit, the 403 of /user for the token of a
-# workflow (app_token).
+# workflow (app_token), the website of a repository as homepage.
 import datetime, itertools, json, re, urllib.error, urllib.parse
 
 FORGE, ORG, REGISTRY = "http://x:3000", "acme", "reg"
@@ -80,7 +80,7 @@ class FakeHost:
         repo = {"id": rid if rid is not None else next(self.ids), "name": name, "full_name": full_name,
                 "owner": {"login": owner}, "owner_kind": owner_kind, "default_branch": default_branch, "empty": empty,
                 "files": list(files), "folders": set(folders), "releases": [], "teams": list(teams), "admin": admin,
-                "permissions": dict(permissions or {}), "archived": archived}
+                "permissions": dict(permissions or {}), "archived": archived, "description": "", "website": ""}
         self.repos[full_name.lower()] = repo
         for release in releases:
             self.add_release(full_name, release["tag_name"], release.get("assets", ()))
@@ -395,7 +395,15 @@ class FakeHost:
 
     def _registry(self, method, rest, query, body, plain=""):
         if not rest:
-            return 200, self._info(self.repos[f"{self.org}/{self.registry}"])
+            # The website is homepage on GitHub, website on Forgejo and Gitea; a PATCH changes it and the description.
+            repo = self.repos[f"{self.org}/{self.registry}"]
+            key = "homepage" if self.github else "website"
+            if method == "PATCH":
+                if key in body:
+                    repo["website"] = body[key]
+                if "description" in body:
+                    repo["description"] = body["description"]
+            return 200, {**self._info(repo), "description": repo["description"], key: repo["website"]}
         if rest[0] == "labels":
             if method == "GET":
                 return self._page(self.labels, query, plain)
