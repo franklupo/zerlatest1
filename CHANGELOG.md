@@ -3,6 +3,10 @@
 
 # Changelog
 
+## v0.3.8
+
+- A `register` of a repository of a user, not of an organization, no longer fails the bot: Forgejo and Gitea answer 405 to its teams, read as no teams, and only its owner may register it; another account gets the refusal `<user> is not the owner of <repository> nor in a team that writes to it`.
+
 ## v0.3.7
 
 - The permission to create repositories (Create repositories and `write:organization` on Forgejo and Gitea, Administration on GitHub) is optional. When the open archive passes 80% of `max_packages` or `max_size_mb` of `[archives]`, the bot creates the next archive before it is needed. When the host refuses (401, 403), the bot opens one issue for the maintainers, `needs <name>-archive-NNN`, with the label `archive needed`: why, the error of the host, and how to create it by hand (docs/setup.md, "The archives by hand"). It updates that issue, with a comment, instead of opening another, and the round closes it once the repository exists. Any other error of the host on a create stays an error of the job.

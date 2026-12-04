@@ -2295,8 +2295,8 @@ def team_writes(team):
 def in_team(team, user):
     try:
         return api("GET", f"/teams/{team['id']}/members/{user}") is not None
-    except RuntimeError as error:
-        if ": 403 " not in str(error):
+    except HostError as error:
+        if error.code != 403:
             raise
         return False  # a team of an organization the bot is not in: not seen, so not trusted
 
@@ -2306,17 +2306,19 @@ def can_write(user, repository):
     try:
         permission = api("GET", f"/repos/{owner}/{repo}/collaborators/{user}/permission")
         return permission is not None and permission.get("permission") in WRITE
-    except RuntimeError as error:
-        if ": 403 " not in str(error):
+    except HostError as error:
+        if error.code != 403:
             raise
     # Forgejo and Gitea answer 403 when the bot is not an admin of the repository: then the owner of the repository,
     # or a member of a team of its organization that writes to it. A member of the organization alone may only read.
     if user.lower() == owner.lower():
         return True
+    # A repository of a user has no teams: Forgejo and Gitea answer 405 ("repo is not owned by an organization"), and
+    # then only its owner writes to it, as far as the bot can see.
     try:
         teams = api("GET", f"/repos/{owner}/{repo}/teams") or []
-    except RuntimeError as error:
-        if ": 403 " not in str(error):
+    except HostError as error:
+        if error.code not in (403, 404, 405):
             raise
         teams = []
     if any(team_writes(team) and in_team(team, user) for team in teams):
