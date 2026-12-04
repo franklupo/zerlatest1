@@ -177,7 +177,13 @@ class Run:
 
     def step_repo(self, s):
         user, repo = s["user"], s["name"]
-        self.forge.api(user, "POST", "/user/repos", {"name": repo, "default_branch": "main", "private": False})
+        body = {"name": repo, "default_branch": "main", "private": False}
+        if "admin" in self.forge.tokens and user != "admin":
+            # A token of a user often lacks the scope to create repositories (write:user): the administrator of the
+            # host creates it for the user.
+            self.forge.api("admin", "POST", f"/admin/users/{self.forge.login_of[user]}/repos", body)
+        else:
+            self.forge.api(user, "POST", "/user/repos", body)
         folder = self.checkout(user, repo)
         self.write(folder, s.get("files", {"README.md": f"# {repo}\n"}))
         self.forge.git(user, "add", "-A", cwd=folder)
@@ -292,7 +298,8 @@ class Run:
             raise Failed(f"{s['package']}: zips {sorted(found)}, versions.toml {versions}")
 
     def run(self, scenario):
-        self.reader = next(iter(self.forge.tokens))
+        # The administrator reads everything (the archives of the organization too) when its token is there.
+        self.reader = "admin" if "admin" in self.forge.tokens else next(iter(self.forge.tokens))
         for i, step in enumerate(scenario["step"], 1):
             step = fill(step, self.names)
             self.log(f"  {i:2}. {describe(step)}")
@@ -334,10 +341,11 @@ def main(argv=None):
     if "ZERLA_BOT" not in os.environ:
         raise SystemExit("ZERLA_BOT is needed: the account of the bot, whose comments are its answers")
     failed = 0
-    for name, scenario in scenarios.items():
+    for index, (name, scenario) in enumerate(scenarios.items()):
         print(f"{name}: {scenario['about']}")
         try:
-            Run(forge, names, int(os.environ.get("ZERLA_LIVE_TIMEOUT") or 600)).run(scenario)
+            # Each scenario has its own id, so its repositories and packages never meet those of another.
+            Run(forge, {**names, "run": f"{run_id}{index}"}, int(os.environ.get("ZERLA_LIVE_TIMEOUT") or 600)).run(scenario)
             print(f"{name}: ok")
         except Failed as error:
             failed += 1
