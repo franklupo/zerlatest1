@@ -180,8 +180,9 @@ paragraph separator (U+2028, U+2029). A page that shows such a value can read as
 pass in every field, since text needs them: the zero width non-joiner U+200C and joiner U+200D, of Persian, of the
 Indic scripts and of the sequences of emoji. `description` alone may have more lines: a newline passes there (a
 `\r\n` is kept as `\n`), and in no other field. The refusal names the field and the character,
-`` `package.description` in maola.toml has a control or invisible character, U+202E ``, and is listed with the other
-problems of the manifest. Write the value without it. No answer of the bot quotes such a character, whatever it
+`` `package.description` in maola.toml has a control or invisible character, U+202E ``, every distinct character of
+the field, at most 5 then how many more (`` has control or invisible characters, U+202E, U+200B ``), and is listed
+with the other problems of the manifest. Write the value without it. No answer of the bot quotes such a character, whatever it
 quotes (the title, a field of the request, `maola.toml`): it shows `?` in its place.
 
 `license` is an SPDX expression: license ids joined by `AND` and `OR` (upper case), in parentheses, an id with `+`,
@@ -249,7 +250,7 @@ repository: others become links.
 | `<name>` says publish = false | remove `publish = false` |
 | a package with `[patch]` is not published | remove `[patch]` |
 | `<field>` in `maola.toml` is not ...; is over N characters; has N keywords / authors | fix the field, as in the table above |
-| `<field>` in `maola.toml` has a control or invisible character, U+XXXX | remove the character from the value |
+| `<field>` in `maola.toml` has a control or invisible character, U+XXXX (or characters, each named) | remove the characters from the value |
 | `package.license` in `maola.toml` is not an SPDX expression | write an SPDX expression of known ids, or `LicenseRef-<name>` |
 | `<field>` in `maola.toml` is not an https:// address | write the address with `https://` |
 | `<dep>` has no version; comes from a path without a version | write the minimum version it needs |

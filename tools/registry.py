@@ -936,10 +936,19 @@ JOINERS = {"\u200c", "\u200d"}
 MULTILINE = {"package.description"}
 
 
+# The most characters a refusal names in one field; the others are counted.
+MAX_MARKS = 5
+
+
 def hidden_character(text, allowed=frozenset()):
-    # The first character of the text no page should show, as U+XXXX, or None.
-    found = next((c for c in text if unicodedata.category(c) in HIDDEN and c not in JOINERS and c not in allowed), None)
-    return None if found is None else f"U+{ord(found):04X}"
+    # Every distinct character of the text no page should show, as U+XXXX in the order met, at most MAX_MARKS and
+    # then how many more; None when there is none. One fix then removes them all.
+    found = list(dict.fromkeys(c for c in text if unicodedata.category(c) in HIDDEN and c not in JOINERS
+                               and c not in allowed))
+    if not found:
+        return None
+    marks = ", ".join(f"U+{ord(c):04X}" for c in found[:MAX_MARKS])
+    return marks + (f" and {len(found) - MAX_MARKS} more" if len(found) > MAX_MARKS else ""), len(found)
 
 
 def visible(text):
@@ -980,8 +989,9 @@ def check_characters(problems, manifest, package, sections, c_libraries):
         else:
             mark = hidden_character(value)
         if mark:
-            problems.append(Refused(f"`{visible(where)}` in maola.toml has a control or invisible character, {mark}: write it "
-                                    f"without"))
+            marks, count = mark
+            what = "a control or invisible character" if count == 1 else "control or invisible characters"
+            problems.append(Refused(f"`{visible(where)}` in maola.toml has {what}, {marks}: write it without"))
 
 
 def check_manifest(manifest):

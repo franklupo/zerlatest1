@@ -133,6 +133,16 @@ class Manifest(BotTest):
                 self.assertIn(mark, found[0])
                 self.assertIn(f"package.{key}", found[0])
 
+    def test_every_distinct_character_named(self):
+        # Only the first was named, so a fix met the next refusal (v0.3.12): at most 5, then how many more.
+        found = [p for p in self.chars({"package": {**self.BASE, "description": "a‮b​c‮"}})
+                 if "invisible" in p]
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("control or invisible characters, U+202E, U+200B:", found[0])
+        many = "".join(chr(c) for c in range(0x2060, 0x2065)) + "​‎‏\x01"
+        found = [p for p in self.chars({"package": {**self.BASE, "description": many}}) if "invisible" in p]
+        self.assertIn("U+2060, U+2061, U+2062, U+2063, U+2064 and 4 more:", found[0])
+
     def test_c_dependency_version(self):
         found = [p for p in self.chars({"package": dict(self.BASE),
                                         "c-dependencies": {"zlib": {"version": "1.3‎", "license": "Zlib"}}})
