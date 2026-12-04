@@ -110,8 +110,9 @@ the package is no longer on the default branch of the repository (renamed or mov
 reads only the tags of the registered folder, and the maintainers move the package (below).
 
 A request reads again every tag of the package refused or failed before, and says only what changed: a refusal with
-the same reason at the same commit is listed once, as standing. A user may have at most 5 open requests: one more
-is closed at once.
+the same reason at the same commit is listed once, as standing. A user may have at most 5 open requests: a request with 5
+older open requests of its author is closed at once. Close the ones you no longer need, then reopen it: a reopened
+request runs again.
 
 A version published by another request, or by the round, closes your open `version` request with
 `published <name> <version>`, and your `register` too when the bot took it. A `register` the bot refused (a name of

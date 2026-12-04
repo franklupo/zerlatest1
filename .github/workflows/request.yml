@@ -4,11 +4,12 @@
 # A request on an issue: register <name> or version <name>. The same file runs on GitHub, Forgejo and Gitea.
 on:
   issues:
-    types: [opened]
+    # reopened: a request closed by the bot (too many open requests, or answered) runs again, once per reopen.
+    types: [opened, reopened]
 # No concurrency group: on GitHub a group keeps one waiting run and cancels the others, and a request is never
 # dropped. Two runs that write main meet in the push: the bot puts its commit on top of main and tries again. The
-# site is written by the last request of a burst, not by each one, and a user with more than 5 open requests gets
-# the next one closed (docs/how-it-works.md).
+# site is written by the last request of a burst, not by each one, and a request of a user with 5 older open
+# requests is closed (docs/how-it-works.md).
 jobs:
   request:
     runs-on: ubuntu-latest
@@ -21,6 +22,7 @@ jobs:
           # Only the number: the bot reads the title, the body and the author from the API, as they are now. A body in
           # the environment stops the job when it holds a NUL byte.
           ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_ACTION: ${{ github.event.action }}
         run: |
           git clone -q "${FORGE_URL/:\/\//://x-access-token:${REGISTRY_TOKEN}@}/${REGISTRY_REPOSITORY}.git" registry
           cd registry

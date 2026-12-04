@@ -32,7 +32,7 @@ and the repository from the workflow (`github.server_url`, `github.repository`),
 
 | Workflow | When | What |
 |---|---|---|
-| `request.yml` | an issue is opened | `register <name>` or `version <name>`: publishes, answers on the issue what this run decided, closes it unless it refused or failed something new; then the site, when `main` changed and no newer request waits to run. Any other issue is for the maintainers: the bot says nothing |
+| `request.yml` | an issue is opened or reopened | `register <name>` or `version <name>`: publishes, answers on the issue what this run decided, closes it unless it refused or failed something new; then the site, when `main` changed and no newer request waits to run. Any other issue is for the maintainers: the bot says nothing |
 | `scan.yml` | every 30 minutes, a push that changes `zerla.toml`, `archives.toml`, `site/`, `tools/` or `policies/`, or by hand | the round of the tags: every new tag of a registered package becomes a version, at most 10 a package a round, one commit a package; then the site again |
 | `stats.yml` | every night at 02:17 UTC, or by hand | the downloads of the day on the branch `stats`, then the index |
 
@@ -189,8 +189,10 @@ case. The push of `pages` replaces it only if it is still the commit the run rea
 the second reads it again and stops quietly when it is written from a `main` that holds its own, else writes over it,
 at most 3 times. A host that does not answer in time while the site is written is not a failure: a read of the API
 is asked twice, and then the next request or round writes the site. A README on `pages` stays only for a package
-still registered, with a version. A user with more than 5 open requests (`register` and `version`) gets the next one closed: close the ones no
-longer needed, then open it again.
+still registered, with a version. A request of a user who has 5 open requests (`register` and `version`) older than it, by number, is closed with
+`too many open requests`: in a burst the newest are closed, whatever the order the runs take. Close the ones no
+longer needed, then reopen it. A reopened request runs again as a new one, once per reopen: its answer is said again
+even when it is the one of before (the same text is never said twice since the reopen).
 
 A name under a domain is proven from the internet only: a domain ending in `.internal`, `.local`, `.localhost`,
 `.lan` or `.home.arpa`, or with an address that is not public (private, loopback, link-local), is refused, unless

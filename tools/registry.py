@@ -56,8 +56,9 @@ UNPACKED_RATIO = 10
 # refusal: a broken repository does not fail every round forever. A failure of the host or of the registry (the API,
 # an upload, the archive) counts no try: it is never the author's, and every round tries it again.
 MAX_TRIES = 3
-# The open requests (register, version) of one user: one more is closed with its reason, so a handful of issues does
-# not hold the runner.
+# The open requests (register, version) of one user: a request with this many open requests of its user older than
+# itself is closed with its reason, so a handful of issues does not hold the runner. Older: a lower number, so in a
+# burst the newest are closed, whatever the order the runs take.
 MAX_OPEN_REQUESTS = 5
 # The avatar of an owner, cached on pages, is asked again after this many days.
 OWNER_DAYS = 7
@@ -88,6 +89,7 @@ class Unreadable(Exception):
 
 # What failed in this run, not by a refusal: printed at the end, and the command exits with 1.
 ERRORS = []
+STARTED = datetime.datetime.now(datetime.timezone.utc)
 
 
 def cut(text, most):
@@ -1615,7 +1617,38 @@ def close_published(published, skip=None):
 
 
 def comments(number):
-    return api("GET", f"/repos/{ORG}/{REGISTRY}/issues/{number}/comments") or []
+    # The comments of the issue. For the request of a run started by a reopen, only those after the reopen: what the
+    # bot said before it closed the request is not said again only if it is said again now.
+    found = api("GET", f"/repos/{ORG}/{REGISTRY}/issues/{number}/comments") or []
+    since = REOPENED.get(str(number))
+    if since is None:
+        return found
+    return [c for c in found if not c.get("created_at") or moment(c["created_at"]) >= since]
+
+
+# The request of this run, when a reopen started it: its number, and when it was reopened.
+REOPENED = {}
+
+
+def moment(text):
+    return datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+def reopened_at(number):
+    # When the issue was last reopened, from its timeline; the start of this run when the host does not say.
+    last, page = None, 1
+    try:
+        while True:
+            batch = api("GET", f"/repos/{ORG}/{REGISTRY}/issues/{number}/timeline?limit=50&page={page}") or []
+            for event in batch:
+                if event.get("type") == "reopen" and event.get("created_at"):
+                    last = max(last, moment(event["created_at"])) if last else moment(event["created_at"])
+            if len(batch) < 50:
+                break
+            page += 1
+    except Exception as error:
+        print(f"warning: the timeline of issue {number} cannot be read: {failure(error)}", file=sys.stderr)
+    return last or STARTED
 
 
 def open_requests(user=None):
@@ -2440,6 +2473,9 @@ def answer(number, name, result, registered_as=None):
 
 def issue():
     number = os.environ["ISSUE_NUMBER"]
+    # A request reopened runs again as a new one: its answer is said again, even when it is the one of before.
+    if os.environ.get("ISSUE_ACTION") == "reopened":
+        REOPENED[str(number)] = reopened_at(number)
     try:
         request(number)
     finally:
@@ -2469,9 +2505,11 @@ def request(number):
         # says nothing on it.
         print(f"issue {number} is not a request: for the maintainers")
         return
-    if len(open_requests(user)) > MAX_OPEN_REQUESTS:
-        comment(number, f"error: too many open requests: {user} has more than {MAX_OPEN_REQUESTS} open. Close the "
-                        f"ones you no longer need, then open this one again", close=True)
+    older = [i for i in open_requests(user) if int(i["number"]) < int(number)]
+    if len(older) >= MAX_OPEN_REQUESTS:
+        comment(number, f"error: too many open requests: {user} has {len(older)} open requests older than this one, "
+                        f"the most is {MAX_OPEN_REQUESTS}. Close the ones you no longer need, then reopen this one",
+                close=True)
         return
     try:
         if len(title) != 2 or title[0] not in ("register", "version"):
