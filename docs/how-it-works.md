@@ -123,6 +123,21 @@ fetch, the tag, its files) 3 times at the same commit becomes a refusal; a failu
 A tag moved after its version was published is ignored, since a version never changes; the answer of a request says
 so.
 
+Runs of the same package that commit together never lose a publish. When `main` moved while a run pushed, the run
+takes `versions.toml` of the package as it is on `main` now and writes what it decided over it, entry by entry, not
+by lines of text, then commits again:
+
+- a version already on `main` stays as it is: a version never changes;
+- a published version wins over a `[refused]` or `[failed]` entry of its tag, of this run or another: that entry goes;
+- a refusal or a failure of this run is written only for a tag whose version is not on `main`; a failure is not
+  written over a refusal of the same commit, nor over a failure of the same commit with more tries.
+
+So a `[failed]` line of a run that failed (the host answered 500 to its upload) never drops the publish of a run of
+the same version that pushes after it. Each request gets one answer: the run that published says `published`; a run
+that failed a version that is on `main` by the time it answers says `published` too, never `failed` and then
+`published`, and its job ends well. A run that answers before the other publishes says `failed`; the publish closes
+its request later with `published`, as for any version published after a failure.
+
 A request writes the site only when `main` changed since `pages` was written, and no newer request is still to run:
 that one writes it at its end, so a burst of issues writes the site once. The round writes it every 30 minutes in any
 case. The push of `pages` replaces it only if it is still the commit the run read: two runs that write it together,

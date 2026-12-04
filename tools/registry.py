@@ -69,6 +69,9 @@ REPOSITORY = re.compile(re.escape(FORGE) + r"/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 # The README of the versions published in this run, (version, text) by name: index() takes it when that version is
 # the latest, and does not read it again from the repository.
 NEW_READMES = {}
+# What this run decided for each package, by name: the versions it published, the tags it refused or failed, the
+# archive it moved to. When main moved meanwhile, commit_package writes these again over main (merge_versions).
+DECISIONS = {}
 
 
 class Refused(Exception):
@@ -1095,7 +1098,9 @@ def commit_package(name, result, mark):
     if not parts:
         return
     try:
-        commit_main(f"Versions of {name}: " + "; ".join(parts))
+        # When main moved, its versions.toml is taken as it is now and what this run decided is written over it
+        # (merge_versions): a rebase that conflicts would drop a publish for a [failed] line of another run.
+        commit_main(f"Versions of {name}: " + "; ".join(parts), again=lambda: merge_versions(name))
     except Exception as error:
         for key in decided:
             del result[key][mark[key]:]
@@ -1107,6 +1112,70 @@ def commit_package(name, result, mark):
         result["published"] += kept
         if len(kept) < sum(len(lines) for lines in decided.values()):
             fail(result, f"{name}: what this run decided is not on main, the next round reads it again: {failure(error)}")
+    published_meanwhile(name, result)
+
+
+def decisions(name):
+    return DECISIONS.setdefault(name, {"versions": {}, "refused": {}, "failed": {}, "archive": None})
+
+
+def merge_versions(name):
+    # main moved while this run pushed: versions.toml of the package is the one of main now, with what this run
+    # decided written over it, by entry, never by lines of text. A published version wins over a [refused] or
+    # [failed] entry of its tag, from this run or another: those entries go. A version already on main stays as it
+    # is (a version never changes). A refusal or a failure of this run is written only for a tag whose version is
+    # not on main: a failure of the host never hides a publish of another run.
+    if not os.path.exists(os.path.join(package_dir(name), "package.toml")):
+        raise RuntimeError(f"{name} is not on main any more")
+    mine = decisions(name)
+    versions, refusals, failures = versions_state(name)
+    for version, entry in mine["versions"].items():
+        versions.setdefault(version, entry)
+    for tag, (version, entry) in mine["refused"].items():
+        if version not in versions:
+            refusals[tag] = entry
+            failures.pop(tag, None)
+    for tag, (version, entry) in mine["failed"].items():
+        before = failures.get(tag, {})
+        if (version in versions or refusals.get(tag, {}).get("commit") == entry["commit"]
+                or (before.get("commit") == entry["commit"] and before.get("tries", 0) > entry["tries"])):
+            continue  # published, refused at the same commit, or failed more times, by another run
+        failures[tag] = entry
+        refusals.pop(tag, None)
+    published_tags = {entry.get("tag") for entry in versions.values()}
+    for table in (refusals, failures):
+        for tag in [t for t in table if t in published_tags]:
+            del table[tag]
+    write_versions(name, versions, refusals, failures)
+    if mine["archive"]:
+        package = read_toml(os.path.join(package_dir(name), "package.toml"))
+        if package.get("archive") != mine["archive"]:
+            package["archive"] = mine["archive"]
+            write_package(name, package)
+
+
+def published_meanwhile(name, result, fetch=False):
+    # A version this run failed, published on main by another run of the same version: the answer of this run is
+    # published, not failed then published, and the failure is not an error of the job. fetch: read main again
+    # first (a request, right before its answer).
+    lines = [line for line in result["failed"] if line.startswith(name + " ") and ": " in line]
+    if not lines:
+        return
+    if fetch:
+        try:
+            git("fetch", "-q", "origin", "main")
+        except Exception:
+            return  # main cannot be read now: the answer says what this run knows
+    there = main_versions(name)
+    for line in lines:
+        version = line[len(name) + 1:].split(":")[0]
+        if version not in there:
+            continue
+        result["failed"].remove(line)
+        if line in ERRORS:
+            ERRORS.remove(line)
+        if f"{name} {version}" not in result["published"]:
+            result["published"].append(f"{name} {version}")
 
 
 def main_versions(name):
@@ -1159,10 +1228,15 @@ def publish(name, package, directory, tag, version, seen, result):
             if package.get("archive") != archive:
                 package["archive"] = archive
                 write_package(name, package)
+                decisions(name)["archive"] = archive
         versions[version] = version_entry(tag, commit, files_hash, url, kept, date, manifest, files)
         refusals.pop(tag, None)
         failures.pop(tag, None)
         write_versions(name, versions, refusals, failures)
+        mine = decisions(name)
+        mine["versions"][version] = versions[version]
+        mine["refused"].pop(tag, None)
+        mine["failed"].pop(tag, None)
         result["published"].append(f"{name} {version}")
         NEW_READMES[name] = (version, files.get("README.md"))
     except Refused as reason:
@@ -1211,6 +1285,8 @@ def refuse(name, tag, version, seen, reason, result, waits_for=""):
     refusals[tag] = {"commit": seen, "reason": reason, **({"waits_for": waits_for} if waits_for else {})}
     failures.pop(tag, None)
     write_versions(name, versions, refusals, failures)
+    decisions(name)["refused"][tag] = (version, refusals[tag])
+    decisions(name)["failed"].pop(tag, None)
 
 
 def failed(name, tag, version, seen, reason, result, counts):
@@ -1235,6 +1311,8 @@ def failed(name, tag, version, seen, reason, result, counts):
     refusals.pop(tag, None)  # a refused tag read again by a request: what it is now is this failure
     try:
         write_versions(name, versions, refusals, failures)
+        decisions(name)["failed"][tag] = (version, entry)
+        decisions(name)["refused"].pop(tag, None)
     except Exception as error:
         ERRORS.append(f"{name} {version}: the failure cannot be written: {failure(error)}")
 
@@ -1333,24 +1411,39 @@ def main_packages(ref="origin/main"):
     return found
 
 
-def commit_main(message, register=None):
+def commit_main(message, register=None, again=None):
     # register: the package.toml a Register commit adds. Two requests opened together both pass the checks before
     # the commit; the one that comes second sees the other on main after its rebase, and gives up: the same name, a
     # name that starts the other, or the same folder of the same repository.
+    # again: when main moved, no rebase: main is taken as it is, again() writes the files of this run over it, and
+    # the commit is made anew; with nothing left to write, main holds it all already.
     git("add", "packages")
-    if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=ROOT).returncode == 0:
+    if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=ROOT, timeout=GIT_TIMEOUT).returncode == 0:
         return False
     git("-c", "user.name=zerla-bot", "-c", "user.email=zerla-bot@localhost", "commit", "-q", "-m", message)
     for attempt in range(5):
         if subprocess.run(["git", "push", "-q", "origin", "HEAD:main"], cwd=ROOT, capture_output=True,
                           timeout=GIT_TIMEOUT).returncode == 0:
             return True
+        if again:
+            try:
+                git("fetch", "-q", "origin", "main")
+                git("reset", "-q", "--hard", "origin/main")
+                again()
+                git("add", "packages")
+            except Exception:
+                git("reset", "-q", "--hard", "origin/main")
+                raise
+            if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=ROOT, timeout=GIT_TIMEOUT).returncode == 0:
+                return False
+            git("-c", "user.name=zerla-bot", "-c", "user.email=zerla-bot@localhost", "commit", "-q", "-m", message)
+            continue
         rebase = subprocess.run(["git", "-c", "user.name=zerla-bot", "-c", "user.email=zerla-bot@localhost", "pull", "-q",
                                  "--rebase", "origin", "main"], cwd=ROOT, capture_output=True, timeout=GIT_TIMEOUT)
         if rebase.returncode != 0:
             # Another run changed the same file: the rebase stops half way, and every later commit of this run would
             # fail on it. It is undone and main taken as it is; what this commit carried, the next round reads again.
-            subprocess.run(["git", "rebase", "--abort"], cwd=ROOT, capture_output=True)
+            subprocess.run(["git", "rebase", "--abort"], cwd=ROOT, capture_output=True, timeout=GIT_TIMEOUT)
             git("reset", "-q", "--hard", "origin/main")
             if register and register["name"] in registered():
                 raise Refused(f"{register['name']} is already registered")
@@ -2097,8 +2190,11 @@ def request(number):
         elif name not in registered():
             raise Refused(f"{name} is not registered: open `register {name}` first")
         result = scan(name)
+        commit_main(f"Versions of {name}: " + ", ".join(result["published"]) if result["published"]
+                    else f"Nothing new for {name}")
+        # Another run may have published a version this one failed, after this run committed: its answer is published.
+        published_meanwhile(name, result, fetch=True)
         published = result["published"]
-        commit_main(f"Versions of {name}: " + ", ".join(published) if published else f"Nothing new for {name}")
         answer(number, name, result, registered_as)
         # The other open requests of the package, refused before, and of the packages that waited for it.
         close_published(published + result["others"], skip=number)
