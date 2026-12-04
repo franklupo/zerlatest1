@@ -374,6 +374,101 @@ class FromMain(BotTest):
                                                               f"published {N2} 0.1.0\nrefused {N2} 0.2.0: no")])
         self.assertEqual(self.host.state(21), "open")
 
+    def test_owed_counts_what_was_said_before_a_reopen(self):
+        h, B, f = self.host, self.B, self.B.fenced
+        n = h.issue(f"version {N1}", created_at=ago(120), number=30)
+        h.comment(n, f(f"published {N1} 0.2.0"), created_at=ago(90))
+        h.issues[n]["timeline"] += [{"type": "close", "created_at": ago(80)}, {"type": "reopen", "created_at": ago(30)}]
+        self.assertEqual(B.owed(N1, B.moment(ago(120)), B.said_lines(n)), ([], []), "announced before the reopen")
+        B.close_published()
+        self.assertEqual(h.bodies(n), [f(f"published {N1} 0.2.0")], "the round says nothing again")
+        B.REOPENED[str(n)] = B.reopened_at(n)
+        B.request(str(n))
+        self.assertEqual(h.bodies(n), [f(f"published {N1} 0.2.0"), f(f"{N1}: nothing new")],
+                         "the run of the reopen answers, without the version said before")
+        self.assertEqual(h.state(n), "closed")
+
+    def test_closed_while_waiting_told_once(self):
+        h, B, f = self.host, self.B, self.B.fenced
+        h.issue(f"version {N4}", created_at=ago(120), number=31, state="closed", labels=["waiting"])
+        h.issue(f"version {N3}", created_at=ago(120), number=32, state="closed", labels=["waiting"])
+        B.close_published()
+        self.assertEqual((h.bodies(31), h.state(31), h.label_names(31)),
+                         ([f(f"refused {N4} 0.3.0: bad manifest")], "closed", []), "told, stays closed, label off")
+        self.assertEqual((h.bodies(32), h.label_names(32)), ([], ["waiting"]), "nothing owed: it waits on")
+        B.close_published()
+        self.assertEqual(len(h.bodies(31)), 1, "without the label it is not read again")
+
+    def test_a_register_is_repaired_only_after_repair_after(self):
+        h, B, f = self.host, self.B, self.B.fenced
+        h.issue(f"register {N3}", created_at=ago(60), number=22)
+        B.time.offset = B.REPAIR_AFTER - 60
+        B.close_published(names={N3})
+        self.assertEqual((h.bodies(22), h.state(22)), ([], "open"), "its run may still answer")
+        B.time.offset = B.REPAIR_AFTER + 60
+        B.close_published(names={N3})
+        self.assertEqual((h.bodies(22), h.state(22)),
+                         ([f(f"registered {N3}: http://x:3000/acme/three pk\nno new tag pk/v<version> to read yet")],
+                          "closed"))
+
+
+class StoppedAfterItsCommit(BotTest):
+    # A run cancelled between its commit and its answer: the round tells the request what main holds. Real git.
+    NAME = "x/acme/pkg"
+
+    def setUp(self):
+        super().setUp()
+        self.origin, (self.A,) = self.bots(1)
+        self.host = FakeHost()
+        self.host.repo("acme/pkg", rid=1)
+        self.host.install(self.A)
+        A = self.A
+        A.refresh_pages = lambda n: None
+        A.can_write = lambda user, address: True
+        A.remote_tags = lambda p: {"v0.1.0": "c1"}
+        A.read_tag = lambda co, p, d, n, tag, v: ("c1", "2026-12-04", b"zip", "h", {"maola.toml": b""})
+        A.read_manifest = lambda files: {"package": {}}
+        A.check = lambda *a: None
+        A.upload = lambda name, version, package: ("acme-archive-001", f"http://x:3000/z/{version}.zip", b"zip")
+
+        def stopped(*a, **k):
+            raise KeyboardInterrupt("the job is cancelled")
+        A.answer = stopped
+
+    def round(self):
+        B = self.twin(self.A, self.host)
+        B.git("fetch", "-q", "origin", "main")
+        B.git("reset", "-q", "--hard", "origin/main")
+        return B
+
+    def test_a_version_request_is_answered_by_the_round(self):
+        NAME, A, h = self.NAME, self.A, self.host
+        A.write_package(NAME, package(NAME, "http://x:3000/acme/pkg"))
+        self.at(120, lambda: A.commit_main(f"Register {NAME} (#1)"))
+        n = h.issue(f"version {NAME}", created_at=ago(60), number=9)
+        with self.assertRaises(KeyboardInterrupt):
+            A.request("9")
+        self.assertEqual(h.bodies(n), [])
+        B = self.round()
+        B.close_published()
+        self.assertEqual((h.bodies(n), h.state(n)), ([B.fenced(f"published {NAME} 0.1.0")], "closed"))
+        h.issues[n]["state"] = "open"
+        B.close_published()
+        self.assertEqual(len(h.bodies(n)), 1, "said once")
+
+    def test_a_register_is_answered_by_the_round_after_repair_after(self):
+        NAME, A, h = self.NAME, self.A, self.host
+        n = h.issue(f"register {NAME}", "repository: http://x:3000/acme/pkg", user="acme", created_at=ago(60), number=5)
+        with self.assertRaises(KeyboardInterrupt):
+            A.request("5")
+        B = self.round()
+        B.close_published()
+        self.assertEqual(h.bodies(n), [], "its run may still answer")
+        B.time.offset = B.REPAIR_AFTER + 60
+        B.close_published()
+        self.assertEqual((h.bodies(n), h.state(n)),
+                         ([B.fenced(f"registered {NAME}: http://x:3000/acme/pkg\npublished {NAME} 0.1.0")], "closed"))
+
 
 class NothingNewWhileAnotherPublished(BotTest):
     # A request whose clone already held what another run published answers "published" (v0.3.8, v0.3.9).

@@ -192,6 +192,70 @@ class Archives(BotTest):
         self.assertEqual(len(notes), 3)
         self.assertEqual(notes[2], notes[0], "the same note after another: said again")
 
+    def test_made_ahead_at_80_percent_of_the_size(self):
+        big = {"tag_name": "x.dev+big", "assets": [{"name": "1.0.0.zip", "size": 81 * 1024 * 1024}]}
+        self.archive(1, [big])
+        self.assertEqual(self.r.current_archive(0), "acme-archive-001")
+        self.assertIn("acme-archive-002", self.host.archive_repos(), "81 of 100 MB: created ahead")
+
+    def test_ahead_counts_only_releases_with_a_zip(self):
+        empty = [{"tag_name": f"x.dev+e{i}"} for i in range(3)]
+        self.archive(1, [rel(i) for i in range(7)] + empty)
+        self.assertEqual(self.r.current_archive(0), "acme-archive-001")
+        self.assertEqual(self.host.archive_repos(), ["acme-archive-001"], "7 packages of 10: nothing made ahead")
+
+    def test_401_when_full_the_version_waits(self):
+        self.archive(1, [rel(i) for i in range(10)])
+        self.host.fail("POST", r"^/orgs/acme/repos$", 401)
+        with self.assertRaises(self.r.ArchiveWait):
+            self.r.current_archive(10)
+        issue = self.admin_issues()[0]
+        self.assertEqual(issue["title"], "needs acme-archive-002")
+        self.assertIn("401", issue["body"])
+        self.assertEqual(self.r.ERRORS, [])
+        self.host.log.clear()
+        with self.assertRaises(self.r.ArchiveWait):
+            self.r.current_archive(10)
+        self.assertEqual(self.posts("/orgs/"), [], "refused once: not asked again in the same run")
+
+    def test_closed_in_archives_toml_and_no_permission(self):
+        self.host.can_create = False
+        self.archive(1, [rel(0)])
+        with open(self.r.ROOT + "/archives.toml", "w", newline="\n") as f:
+            f.write('closed = ["acme-archive-001"]\n')
+        with self.assertRaises(self.r.ArchiveWait):
+            self.r.current_archive(10)
+        self.assertIn("closed in archives.toml", self.admin_issues()[0]["body"])
+
+    def test_made_by_hand_with_a_readme_only(self):
+        self.host.can_create = False
+        self.archive(1, [rel(i) for i in range(10)])
+        self.archive(2, files=("README.md", "LICENSE", ".gitignore"))
+        self.assertEqual(self.r.current_archive(10), "acme-archive-002", "the files the host writes: usable")
+        self.assertEqual(self.admin_issues(), [])
+
+    def test_made_by_hand_on_another_branch(self):
+        self.host.can_create = False
+        self.archive(1, [rel(i) for i in range(10)])
+        self.archive(2, default_branch="master")
+        with self.assertRaises(self.r.ArchiveWait):
+            self.r.current_archive(10)
+        issue = self.admin_issues()[0]
+        self.assertEqual(issue["title"], "needs acme-archive-003")
+        self.assertIn("its default branch is master", issue["body"])
+
+    def test_the_issue_closes_once_the_archive_exists(self):
+        self.host.can_create = False
+        self.archive(1, [rel(i) for i in range(10)])
+        with self.assertRaises(self.r.ArchiveWait):
+            self.r.current_archive(10)
+        number = self.admin_issues()[0]["number"]
+        self.archive(2, files=("README.md",))
+        self.fresh()
+        self.r.check_archives()
+        self.assertEqual(self.host.state(number), "closed")
+        self.assertEqual(self.host.bodies(number), [self.r.fenced("the archives are in order now: closed by the bot")])
+
 
 class EmptyReleases(BotTest):
     # v0.3.9: no empty release is left behind; an empty release does not count toward max_packages.
@@ -254,3 +318,28 @@ class EmptyReleases(BotTest):
         self.assertEqual(self.r.packages_in(found), 1)
         self.assertEqual(self.r.current_archive(3), "acme-archive-001")
 
+    def test_an_empty_release_in_the_chosen_archive_is_taken(self):
+        empty = self.host.add_release("acme/acme-archive-001", self.TAG)
+        archive, _, _ = self.upload()
+        self.assertEqual(archive, "acme-archive-001")
+        self.assertEqual(self.host.assets("acme-archive-001")[self.TAG], ["0.1.0.zip"])
+        self.assertEqual([r["id"] for r in self.host.repos["acme/acme-archive-001"]["releases"]
+                          if r["tag_name"] == self.TAG], [empty["id"]], "the same release, no second one")
+        self.assertEqual([p for m, p in self.host.log if m == "POST" and p.endswith("/releases")], [])
+
+    def test_a_delete_refused_leaves_the_empty_release_and_goes_on(self):
+        self.r.CONFIG["archives"] = {"max_packages": 1}
+        self.host.repo("acme/acme-archive-002", files=())
+        self.host.add_release("acme/acme-archive-001", self.TAG)
+        self.host.fail("DELETE", r"/releases/\d+$", 403)
+        archive, _, _ = self.upload()
+        self.assertEqual(archive, "acme-archive-002")
+        self.assertIn(self.TAG, self.tags(1), "the delete was refused: it stays, the next upload tries again")
+        self.assertEqual(self.r.ERRORS, [])
+        self.assertEqual(self.host.assets("acme-archive-002"), {self.TAG: ["0.1.0.zip"]})
+
+    def test_max_packages_counts_only_releases_with_a_zip(self):
+        self.r.CONFIG["archives"] = {"max_packages": 2}
+        self.host.add_release("acme/acme-archive-001", "x+o+full", ["1.0.0.zip"])
+        self.host.repo("acme/acme-archive-002", files=())
+        self.assertEqual(self.r.current_archive(3), "acme-archive-002", "two packages with a zip: full")
