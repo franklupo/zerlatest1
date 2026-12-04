@@ -174,6 +174,9 @@ paths from that folder. Nothing else: not the files git ignores, not the history
 - Two paths that are one file on Windows or macOS (`Doc/a.md` and `doc/a.md`, two Unicode forms of one name) are
   refused.
 
+A refusal of the files lists every problem at once, each path from the folder of the package: the first 10, then how
+many more.
+
 `README.md` at the root of the folder is shown on the page of the package, for the latest version; one over 512 KB
 is not shown, and the page links it in the repository. Its images show only from the host of the registry and of the
 repository: others become links.

@@ -8,6 +8,7 @@
 - A `register` of a repository of a user, not of an organization, no longer fails the bot: Forgejo and Gitea answer 405 to its teams, read as no teams, and only its owner may register it; another account gets the refusal `<user> is not the owner of <repository> nor in a team that writes to it`.
 - `request.yml` passes only the number of the issue: the bot reads its title, body and author from the API, as they are when the run starts, and drops a NUL byte. A body with a NUL byte no longer stops the job before the bot starts, and a title or body edited before the run is the one read, not the one of the opening event.
 - The limit of 5 open requests counts only the open requests of the user older than this one (a lower number): in a burst the newest are closed, the same whatever the order of the runs, and no longer every one. `request.yml` runs on `reopened` too: a reopened request runs again as a new one, once per reopen, and its answer is said again even when it is the one of before. The refusal says `reopen this one`.
+- The checks of the files of a version (paths, links, submodules, two paths that are one file, the weight unpacked) list every problem in one refusal, the first 10 then how many more, not the first only; every path is from the folder of the package, a link or a submodule too.
 
 ## v0.3.7
 

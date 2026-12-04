@@ -436,36 +436,52 @@ def content_hash(files):
 
 
 def tree(checkout, commit, directory):
-    # The files of the folder at the commit, with their size: (blob id, path in the zip, size).
+    # The files of the folder at the commit, with their size: (blob id, path in the zip, size), and the problems.
     # A submodule or a link has no content to put in a zip, and two names that differ only in case are one file on
-    # Windows and macOS: they are refused, before any byte is read.
-    prefix = directory.strip("/") + "/" if directory else ""
-    out = git("ls-tree", "-r", "-l", "-z", commit, "--", prefix or ".", cwd=checkout, binary=True)
-    found, seen = [], {}
+    # Windows and macOS: they are refused, before any byte is read. Every problem is listed, not the first only, each
+    # with its path from the folder of the package.
+    prefix = (directory.strip("/") + "/").encode() if directory else b""
+    out = git("ls-tree", "-r", "-l", "-z", commit, "--", prefix.decode() or ".", cwd=checkout, binary=True)
+    found, seen, problems, count = [], {}, [], 0
     for record in out.split(b"\0"):
         if not record:
             continue
         meta, _, raw = record.partition(b"\t")
-        try:
-            path = raw.decode("utf-8")
-        except UnicodeDecodeError:
-            raise Refused(f"{raw!r} is not a UTF-8 path")
-        mode, kind, blob, size = meta.decode().split()
-        inner = path[len(prefix):]
-        if "_test_" in inner.split("/"):
+        raw = raw[len(prefix):]
+        if b"_test_" in raw.split(b"/"):
             continue
-        if len(found) >= MAX_ENTRIES:
+        count += 1
+        if count > MAX_ENTRIES:
             raise Refused(f"the package has more than {MAX_ENTRIES:,} files")
+        try:
+            inner = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            problems.append(f"{raw!r} is not a UTF-8 path")
+            continue
+        mode, kind, blob, size = meta.decode().split()
         if kind != "blob" or mode == "120000":
-            raise Refused(f"`{path}` is a submodule or a link: a package holds only files")
+            problems.append(f"`{inner}` is a submodule or a link: a package holds only files")
+            continue
         reason = bad_path(inner)
         if reason:
-            raise Refused(reason)
+            problems.append(reason)
+            continue
         same = same_file(inner, seen)
         if same:
-            raise Refused(f"`{inner}` and `{same}` are the same file on Windows and macOS")
+            problems.append(f"`{inner}` and `{same}` are the same file on Windows and macOS")
+            continue
         found.append((blob, inner, int(size)))
-    return found
+    return found, problems
+
+
+# The most problems of the files of a version an answer lists one by one; the others are counted.
+MAX_LISTED = 10
+
+
+def listing(problems):
+    shown = problems[:MAX_LISTED]
+    more = len(problems) - len(shown)
+    return "; ".join(shown) + (f"; and {more} more" if more else "")
 
 
 def same_file(path, seen):
@@ -497,10 +513,12 @@ def blobs(checkout, ids):
 
 
 def pack(checkout, commit, directory, top):
-    entries = tree(checkout, commit, directory)
+    entries, problems = tree(checkout, commit, directory)
     unpacked = sum(size for _, _, size in entries)
     if unpacked > MAX_ARCHIVE * UNPACKED_RATIO:
-        raise Refused(f"the files weigh {size_text(unpacked, MAX_ARCHIVE * UNPACKED_RATIO)} unpacked")
+        problems.append(f"the files weigh {size_text(unpacked, MAX_ARCHIVE * UNPACKED_RATIO)} unpacked")
+    if problems:
+        raise Refused(listing(problems))
     files = dict(zip((inner for _, inner, _ in entries), blobs(checkout, [blob for blob, _, _ in entries])))
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
