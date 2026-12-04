@@ -172,11 +172,14 @@ Every value has the type above, or the version is refused with the field.
 
 No string of `maola.toml` (the fields of `[package]`, every keyword, author, `company`, the names, versions and
 licenses of `[c-dependencies]`, the entries of the dependencies and of `[tools]`) holds a control or invisible
-character: a control (tab and newline too), a format character of Unicode (category Cf: the marks that turn text right
-to left, U+202A to U+202E and U+2066 to U+2069, the zero width ones U+200B to U+200F, U+FEFF), or a line or paragraph
-separator (U+2028, U+2029). A page that shows such a value can read as another text. The refusal names the field and
-the character, `` `package.description` in maola.toml has a control or invisible character, U+202E ``, and is listed
-with the other problems of the manifest. Write the value without it: a description is one line.
+character: a control (tab too), a format character of Unicode (category Cf: the marks that turn text right to left,
+U+202A to U+202E, U+2066 to U+2069, U+200E, U+200F and U+061C, the zero width space U+200B, U+FEFF), or a line or
+paragraph separator (U+2028, U+2029). A page that shows such a value can read as another text. Two format characters
+pass in every field, since text needs them: the zero width non-joiner U+200C and joiner U+200D, of Persian, of the
+Indic scripts and of the sequences of emoji. `description` alone may have more lines: a newline passes there (a
+`\r\n` is kept as `\n`), and in no other field. The refusal names the field and the character,
+`` `package.description` in maola.toml has a control or invisible character, U+202E ``, and is listed with the other
+problems of the manifest. Write the value without it.
 
 `license` is an SPDX expression: license ids joined by `AND` and `OR` (upper case), in parentheses, an id with `+`,
 an id `WITH` an exception, or `LicenseRef-<name>` for a license with no id. The bot knows the ids of a short copy of

@@ -794,14 +794,20 @@ def check_names(problems, sections, c_libraries):
 
 
 # The categories of Unicode no value of maola.toml shows: controls (Cc), format characters (Cf: the marks that turn
-# text right to left, U+202A-202E and U+2066-2069, the zero width ones, U+200B-200F, U+FEFF) and the separators of
-# lines and paragraphs. A page that shows such a value can show another text than the one read: a name, an address.
+# text right to left, U+202A-202E, U+2066-2069, U+200E, U+200F and U+061C, the zero width space U+200B, U+FEFF) and
+# the separators of lines and paragraphs. A page that shows such a value can show another text than the one read: a
+# name, an address.
 HIDDEN = ("Cc", "Cf", "Zl", "Zp")
+# The format characters a text needs: the zero width non-joiner and joiner of Persian, of the Indic scripts and of
+# the sequences of emoji. They join or part letters, they never turn the text.
+JOINERS = {"\u200c", "\u200d"}
+# The one field that may have more lines: a description, its newlines \n (a \r\n is read as \n).
+MULTILINE = {"package.description"}
 
 
-def hidden_character(text):
+def hidden_character(text, allowed=frozenset()):
     # The first character of the text no page should show, as U+XXXX, or None.
-    found = next((c for c in text if unicodedata.category(c) in HIDDEN), None)
+    found = next((c for c in text if unicodedata.category(c) in HIDDEN and c not in JOINERS and c not in allowed), None)
     return None if found is None else f"U+{ord(found):04X}"
 
 
@@ -836,7 +842,12 @@ def check_characters(problems, manifest, package, sections, c_libraries):
         for command, value in entries.items() if isinstance(entries, dict) else []:
             values += [(f"{section}.{command}.{key}", v) for key, v in (value.items() if isinstance(value, dict) else [])]
     for where, value in values:
-        mark = hidden_character(value) if isinstance(value, str) else None
+        if not isinstance(value, str):
+            continue
+        if where in MULTILINE:
+            mark = hidden_character(value.replace("\r\n", "\n"), {"\n"})
+        else:
+            mark = hidden_character(value)
         if mark:
             problems.append(Refused(f"`{visible(where)}` in maola.toml has a control or invisible character, {mark}: write it "
                                     f"without"))
@@ -1840,7 +1851,7 @@ def version_entry(tag, commit, files_hash, url, kept, date, manifest, files):
         "date": date,
         "dependencies": [f"{n} {v if isinstance(v, str) else v.get('version', '')}"
                          for n, v in sorted(manifest.get("dependencies", {}).items())],
-        "description": package.get("description", ""),
+        "description": package.get("description", "").replace("\r\n", "\n"),
         "license": package.get("license", ""),
         # name, version and license of every C library, as its maola.toml declares them: shown, not checked.
         "c_dependencies": [f"{n} {v.get('version', '')} {v.get('license', '')}"
