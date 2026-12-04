@@ -740,14 +740,13 @@ def upload(name, version, package):
         release = release_of(archive, name)
         asset = next((a for a in (release or {}).get("assets") or [] if a["name"] == asset_name), None)
         if asset:
-            # A run that stopped after the upload and before its commit: the same commit gives the same files, so
-            # the version is taken from the archive, with the bytes that are there. The files are compared, not the
-            # bytes of the zip: another zlib on the runner deflates the same files to other bytes. Other files under
-            # the same name are refused.
-            url = f"{FORGE}/{ORG}/{archive}/releases/download/{tag}/{asset_name}"
-            kept = fetch(forge_request(url), 2 * MAX_ARCHIVE)
+            # A run that stopped after the upload and before its commit, or another run of the same version: the
+            # same commit gives the same files, so the version is taken from the archive, with the bytes that are
+            # there, and nothing is uploaded. The files are compared, not the bytes of the zip: another zlib on the
+            # runner deflates the same files to other bytes. Other files under the same name are refused.
+            kept = asset_bytes(archive, release, asset)
             if zip_hash(kept) == package["_hash"]:
-                return archive, url, kept
+                return archive, f"{FORGE}/{ORG}/{archive}/releases/download/{tag}/{asset_name}", kept
             raise Refused(f"{name} {version} is already in the archive with other files: an archive is never written twice")
     archive = package.get("archive")
     if not archive or archive in closed() or full(archive, len(data)):
@@ -765,10 +764,38 @@ def upload(name, version, package):
     # A refused upload fails the job, and the host mails the maintainers: an error code does not say whether the
     # archive is full, so a maintainer reads it and closes the archive in archives.toml. The tag stays, and the next
     # round of the tags publishes the version in the new archive.
-    api("POST", f"/repos/{ORG}/{archive}/releases/{release['id']}/assets?name={asset_name}", raw=body,
-        content_type=f"multipart/form-data; boundary={boundary}")
+    mine = api("POST", f"/repos/{ORG}/{archive}/releases/{release['id']}/assets?name={asset_name}", raw=body,
+               content_type=f"multipart/form-data; boundary={boundary}") or {}
     # The address of the release, not of the attachment: the one a mirror or another storage can keep the same.
-    return archive, f"{FORGE}/{ORG}/{archive}/releases/download/{tag}/{asset_name}", data
+    url = f"{FORGE}/{ORG}/{archive}/releases/download/{tag}/{asset_name}"
+    return archive, url, one_asset(archive, release, asset_name, mine, package["_hash"], data)
+
+
+def asset_bytes(archive, release, asset):
+    # The bytes of one attachment, by its own address (/attachments/<uuid>): the address of the release names a file,
+    # and with two of one name the host serves either.
+    url = f"{FORGE}/attachments/{asset['uuid']}" if asset.get("uuid") else asset.get("browser_download_url") or (
+        f"{FORGE}/{ORG}/{archive}/releases/download/{urllib.parse.quote(release['tag_name'], safe='+')}/{asset['name']}")
+    return fetch(forge_request(url), 2 * MAX_ARCHIVE)
+
+
+def one_asset(archive, release, asset_name, mine, files_hash, data):
+    # Two runs of the same version, both past the look before the upload, upload the zip twice under one name. The
+    # assets are listed again after the upload: when an older one has the same name, this run takes it and deletes
+    # its own, so a release never keeps two assets with one name; with other files, the older stays and this run
+    # fails, and the next read compares the files. The older one is the lower id: the run that uploaded it keeps it.
+    if "id" not in mine:
+        return data
+    assets = api("GET", f"/repos/{ORG}/{archive}/releases/{release['id']}/assets") or []
+    older = sorted((a for a in assets if a["name"] == asset_name and a["id"] < mine["id"]), key=lambda a: a["id"])
+    if not older:
+        return data
+    kept = asset_bytes(archive, release, older[0])
+    api("DELETE", f"/repos/{ORG}/{archive}/releases/{release['id']}/assets/{mine['id']}")
+    if zip_hash(kept) != files_hash:
+        raise RuntimeError(f"{asset_name} was uploaded by another run with other files at the same time: this upload is "
+                           f"deleted, the next read compares the files")
+    return kept
 
 
 def repository_info(repository):
@@ -1130,19 +1157,47 @@ def open_requests(user=None):
         page += 1
 
 
-def name_clash(name):
-    # Why a name cannot be registered next to the names of the registry, or None.
-    others = [n for n in registered() if n != name]
-    if name in others:
+def name_clash(name, repository_id=None, directory="", packages=None):
+    # Why a name cannot be registered next to the packages of the registry, or None. A name that exists is refused
+    # whoever asks, its owner too: a register never binds a name again, a maintainer moves a package (docs/publish.md).
+    # packages: {name: package.toml}, the working tree by default; after a rebase, the packages of main only.
+    packages = registered_packages() if packages is None else packages
+    if name in packages:
         return f"{name} is already registered"
-    if any(n.startswith(name + "/") or name.startswith(n + "/") for n in others):
+    if any(n.startswith(name + "/") or name.startswith(n + "/") for n in packages):
         return f"{name} is the start of another name, or another name is the start of it"
+    # One folder of one repository is one package: two names on it would publish the same tags twice.
+    if repository_id is not None:
+        for other, package in sorted(packages.items()):
+            if package.get("repository_id") == repository_id and package.get("directory", "") == directory:
+                return f"this folder is already the package {other}"
     return None
 
 
+def registered_packages():
+    # package.toml of every package of the working tree, by name.
+    found = {}
+    for here, _, files in os.walk(os.path.join(ROOT, "packages")):
+        if "package.toml" in files:
+            package = read_toml(os.path.join(here, "package.toml"))
+            found[package["name"]] = package
+    return found
+
+
+def main_packages(ref="origin/main"):
+    # package.toml of every package of main as the last fetch saw it, without the commit of this run.
+    found = {}
+    for path in git("ls-tree", "-r", "--name-only", ref, "--", "packages").splitlines():
+        if path.endswith("/package.toml"):
+            package = tomllib.loads(git("show", f"{ref}:{path}"))
+            found[package["name"]] = package
+    return found
+
+
 def commit_main(message, register=None):
-    # register: the name a Register commit adds. Two requests opened together both pass the checks before the
-    # commit; the one that comes second sees the other on main after its rebase, and gives up.
+    # register: the package.toml a Register commit adds. Two requests opened together both pass the checks before
+    # the commit; the one that comes second sees the other on main after its rebase, and gives up: the same name, a
+    # name that starts the other, or the same folder of the same repository.
     git("add", "packages")
     if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=ROOT).returncode == 0:
         return False
@@ -1158,10 +1213,11 @@ def commit_main(message, register=None):
             # fail on it. It is undone and main taken as it is; what this commit carried, the next round reads again.
             subprocess.run(["git", "rebase", "--abort"], cwd=ROOT, capture_output=True)
             git("reset", "-q", "--hard", "origin/main")
-            if register and register in registered():
-                raise Refused(f"{register} is already registered")
+            if register and register["name"] in registered():
+                raise Refused(f"{register['name']} is already registered")
             raise RuntimeError(f"{message}: the commit conflicts with main, the next round tries again")
-        clash = register and name_clash(register)
+        clash = register and name_clash(register["name"], register.get("repository_id"),
+                                        register.get("directory", ""), main_packages())
         if clash:
             git("reset", "-q", "--hard", "origin/main")
             raise Refused(clash)
@@ -1725,10 +1781,15 @@ def register(name, official, fields, user):
         prove(name, address)
     directory = fields.get("directory", "").strip("/")
     check_directory(directory, found)
+    clash = name_clash(name, found["id"], directory)
+    if clash:
+        raise Refused(clash)
     # The id binds the name to this repository, not to its address (proposal, section 8.14).
-    write_package(name, {"name": name, "repository": address, "repository_id": found["id"],
-                         "directory": directory, "owner": user})
-    commit_main(f"Register {name}", register=name)
+    package = {"name": name, "repository": address, "repository_id": found["id"], "directory": directory,
+               "owner": user}
+    write_package(name, package)
+    commit_main(f"Register {name}", register=package)
+    return package
 
 
 # The folder of a package: it goes into addresses (the README the bot reads, the links of the page), so plain names.

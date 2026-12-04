@@ -66,6 +66,11 @@ directory: packages/db
 The bot keeps the id of the repository: renamed under the same owner, the registry follows it; moved to another
 owner, its tags wait for a maintainer. After the register, the bot reads the tags at once, as a `version` request.
 
+A name is registered once. A second `register` of the same name is refused, also when its owner opens it: to move
+the package to another folder or another repository, open an issue on `<registry>` that says the name, the new
+`repository:` and `directory:`, and why; a maintainer moves it (below). One folder of one repository is one package:
+a `register` of a folder that is already another name is refused.
+
 ## Every version is a tag
 
 A version is a tag of the repository: `v1.2.0` for the whole repository, `<directory>/v1.2.0` for a folder
@@ -163,7 +168,8 @@ repository: others become links.
 | the title is `register <name>` or `version <name>` | the title is two words: `register` or `version`, then the name |
 | `<name>` is not a name of the registry | follow the rules of the name, above |
 | `<name>` is not registered | open `register <name>` first |
-| `<name>` is already registered; is the start of another name | choose another name |
+| `<name>` is already registered; is the start of another name | choose another name; to move your package to another folder or repository, ask the maintainers (below) |
+| this folder is already the package `<name>` | the folder is published as `<name>`: use that name, or ask the maintainers to move it |
 | the field `repository:` is missing; the repository is `<host>/<owner>/<repository>` | write `repository:` with the address on `<host>` |
 | `<repository>` does not exist, or the bot cannot read it | check the address; a private repository needs the bot to read it |
 | `<repository>` is now `<address>` | open the request again with the new address |
@@ -194,6 +200,14 @@ repository: others become links.
 | `<name> <version>` is already in the archive with other files | a version never changes: tag another version |
 | the repository failed 3 times at this commit | the bot could not read the repository at the tag: check it can be cloned, then move the tag or open a new request |
 | `<repository>` moved to another owner; does not exist any more | ask the maintainers to bind the name again |
+
+## Move a package
+
+A maintainer moves a package, on the issue of its owner: in `packages/<name>/package.toml`, `repository`,
+`repository_id` (the id the host gives the repository, `GET /api/v1/repos/<owner>/<repository>`) and `directory`. The
+tags of the old folder are not the tags of the new one: in the same commit, the maintainer removes the tables
+`[refused]` and `[failed]` of `packages/<name>/versions.toml`, so a refusal of the old folder never stands for the new
+one. `[versions]` stays: a published version never changes.
 
 ## Yank and deprecate
 
