@@ -43,8 +43,9 @@ def _context(*args, **kwargs):
 _REAL_CONTEXT = ssl._create_default_https_context
 
 
-def load(root, token="SECRET-TOKEN"):
-    os.environ.update(FORGE_URL=FORGE, ZERLA_BOT_TOKEN=token, REGISTRY_REPOSITORY=f"{ORG}/{REGISTRY}")
+def load(root, token="SECRET-TOKEN", forge=FORGE, repository=f"{ORG}/{REGISTRY}"):
+    # forge: the address of the host as the workflow gives it, https://github.com for a registry on GitHub.
+    os.environ.update(FORGE_URL=forge, ZERLA_BOT_TOKEN=token, REGISTRY_REPOSITORY=repository)
     here = os.getcwd()
     os.chdir(root)
     ssl._create_default_https_context = _context
@@ -85,10 +86,10 @@ class BotTest(unittest.TestCase):
             os.chdir(folder)
         self.addCleanup(restore)
 
-    def registry(self):
-        # A bot in a registry with no origin: for what needs no push.
+    def registry(self, **where):
+        # A bot in a registry with no origin: for what needs no push. where: forge and repository of load().
         root = gitkit.plain_repo()
-        return load(root), root
+        return load(root, **where), root
 
     def bots(self, n, host=None):
         # n bots, each in its clone of one bare origin; with a host, every bot reads it.

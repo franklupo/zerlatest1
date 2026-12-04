@@ -37,7 +37,12 @@ nothing.
   environment after each test, since the bot writes `GIT_CONFIG_*` when it is loaded.
 - `support/host.py` is a fake Forgejo behind `fetch()` of the bot, so the real `api()` runs on it: issues, comments
   with ids, authors and times, labels, the timeline, repositories, releases and assets, contents, teams, pull
-  requests. `fail()` makes a read or a write fail (a code or a timeout), `on()` lets another run act at that moment.
+  requests. `fail()` makes a read or a write fail (a code or a timeout, with the headers of the answer), `on()` lets
+  another run act at that moment. `FakeHost(github=True)` is GitHub instead: the API at `api.github.com`, the uploads
+  at `uploads.github.com`, lists by `per_page` and the `Link` header, the pull requests in the list of the issues, 422
+  for a name already taken, labels by name, the permission of a collaborator instead of teams, the type of an account
+  (`owner_kind="user"`), `app_token` for the token of a workflow; `load(root, forge="https://github.com")` loads the
+  bot of a registry on GitHub.
 - `support/gitkit.py` builds real git repositories: the objects of a package are written by hand, so a tree may hold
   any path git can hold (a name Windows refuses, a path that is not UTF-8, a link, a submodule) without a checkout. The
   registry and its clones are copied from a template made once.
@@ -62,6 +67,7 @@ nothing.
 | `test_stats.py`, `test_pages.py` | the branches `stats` and `pages` |
 | `test_fuzz.py` | random manifests, paths and trees from a fixed seed: only refusals, no path out of the zip, the same bytes |
 | `test_workflows.py`, `test_token.py`, `test_api.py` | the workflows, the token in the environment, the reads of the host |
+| `test_github.py` | the bot on GitHub: every path of the API it uses, `store = "registry"` and `"archives"`, a registry of a user account, the wait on a rate limit, the workflows without a secret; Forgejo as before |
 | `test_live_plan.py` | the scenarios of `live/`, planned without a host |
 
 A test that shows a bug of the bot, not yet fixed, is marked `expectedFailure` with a comment that names the bug.
