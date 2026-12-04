@@ -188,13 +188,21 @@ def api(method, path, body=None, raw=None, content_type="application/json"):
     request.add_header("Authorization", "token " + TOKEN)
     if data is not None:
         request.add_header("Content-Type", content_type)
-    try:
-        text = fetch(request, API_MAX)
-        return json.loads(text) if text else None
-    except urllib.error.HTTPError as error:
-        if error.code == 404 and method == "GET":
-            return None
-        raise RuntimeError(f"{method} {path}: {error.code} {getattr(error, 'start', b'')!r}")
+    # A read is asked once more when the host is slow or fails inside (a timeout, a 5xx): under a burst of runs a
+    # host answers late now and then, and a read changes nothing. A write is never sent twice.
+    for attempt in (1, 2):
+        try:
+            text = fetch(request, API_MAX)
+            return json.loads(text) if text else None
+        except urllib.error.HTTPError as error:
+            if error.code == 404 and method == "GET":
+                return None
+            if method == "GET" and error.code >= 500 and attempt == 1:
+                continue
+            raise RuntimeError(f"{method} {path}: {error.code} {getattr(error, 'start', b'')!r}")
+        except TimeoutError:
+            if method != "GET" or attempt == 2:
+                raise
 
 
 def git(*args, cwd=ROOT, binary=False):
@@ -1587,6 +1595,13 @@ def index():
             continue
         if versions:
             packages[name] = (package, versions)
+    # The READMEs of a package that is no longer registered, or has no version, go: only the latest of each package
+    # with a version stays.
+    for here, _, files in os.walk(os.path.join(site, "readme")):
+        for file in files:
+            stem = os.path.relpath(os.path.join(here, file), os.path.join(site, "readme")).replace(os.sep, "/")
+            if stem.rsplit(".", 1)[0] not in packages:
+                os.remove(os.path.join(here, file))
     used_by = {name: sorted(other for other, (_, vs) in packages.items() if other != name and any(
         dep.split(" ")[0] == name for d in vs.values() for dep in d.get("dependencies", []))) for name in packages}
     for name, (package, versions) in packages.items():
@@ -1618,7 +1633,38 @@ def index():
     # The commit of main the pages is written from, read by the next index and by a request (pages_stale).
     git("-c", "user.name=zerla-bot", "-c", "user.email=zerla-bot@localhost", "commit", "-q", "-m",
         f"The index of main {head}", cwd=site)
-    git("push", "-q", "-f", authed(f"{FORGE}/{ORG}/{REGISTRY}.git"), "pages", cwd=site)
+    push_pages(site, head, pages_commit(old_pages))
+
+
+def pages_commit(folder):
+    # The commit of pages the checkout holds, "" when pages did not exist.
+    found = subprocess.run(["git", "rev-parse", "-q", "--verify", "HEAD"], cwd=folder, capture_output=True, text=True,
+                           timeout=GIT_TIMEOUT)
+    return found.stdout.strip() if found.returncode == 0 else ""
+
+
+def push_pages(site, head, lease):
+    # pages has no history: the push replaces it, but only when pages is still the commit this run read (lease). Two
+    # runs that write the site together: the second is rejected, reads pages again and, when it is written from a
+    # main that holds this one, stops quietly; else pages is from an older main, and this site goes over it. Three
+    # tries, then the job fails and the next request or round writes it.
+    url = authed(f"{FORGE}/{ORG}/{REGISTRY}.git")
+    for attempt in range(3):
+        push = subprocess.run(["git", "push", "-q", f"--force-with-lease=refs/heads/pages:{lease}", url, "pages"],
+                              cwd=site, capture_output=True, timeout=GIT_TIMEOUT)
+        if push.returncode == 0:
+            return
+        fetched = subprocess.run(["git", "fetch", "-q", "--depth", "1", url, "refs/heads/pages"], cwd=site,
+                                 capture_output=True, timeout=GIT_TIMEOUT).returncode == 0
+        lease = git("rev-parse", "FETCH_HEAD", cwd=site) if fetched else ""
+        built = built_from(git("log", "-1", "--format=%B", "FETCH_HEAD", cwd=site)) if fetched else ""
+        subprocess.run(["git", "fetch", "-q", "origin", "main"], cwd=ROOT, capture_output=True, timeout=GIT_TIMEOUT)
+        if built and subprocess.run(["git", "merge-base", "--is-ancestor", head, built], cwd=ROOT,
+                                    capture_output=True, timeout=GIT_TIMEOUT).returncode == 0:
+            print("pages was written meanwhile from a main that holds this one: it stays")
+            return
+    why = failure(subprocess.CalledProcessError(push.returncode, ["git", "push"], stderr=push.stderr))
+    raise RuntimeError(f"pages moved 3 times while the bot wrote it: {why}")
 
 
 def built_from(message):
@@ -1630,10 +1676,12 @@ def newer_pages(old_pages, head):
     # pages was written from a main that holds this one and more: a run that started before (a round, the stats)
     # does not put an older site over it. A main rewritten by hand is not newer: the site is written again.
     subprocess.run(["git", "fetch", "-q", "origin", "main"], cwd=ROOT, capture_output=True, timeout=GIT_TIMEOUT)
-    message = subprocess.run(["git", "log", "-1", "--format=%B"], cwd=old_pages, capture_output=True, text=True).stdout
+    message = subprocess.run(["git", "log", "-1", "--format=%B"], cwd=old_pages, capture_output=True, text=True,
+                             timeout=GIT_TIMEOUT).stdout
     built = built_from(message)
     return bool(built) and built != head and subprocess.run(
-        ["git", "merge-base", "--is-ancestor", head, built], cwd=ROOT, capture_output=True).returncode == 0
+        ["git", "merge-base", "--is-ancestor", head, built], cwd=ROOT, capture_output=True,
+        timeout=GIT_TIMEOUT).returncode == 0
 
 
 def update():
@@ -1979,8 +2027,8 @@ def request(number):
         # The other open requests of the package, refused before, and of the packages that waited for it.
         close_published(published + result["others"], skip=number)
     except Refused as reason:
+        # A refusal is an answer, not a failure of the bot: the job ends well, and only ERRORS fail it.
         comment(number, f"error: {reason}", close=False)
-        sys.exit(1)
     except Exception as error:
         # Not a refusal: the request stays open, and the maintainers read the log of the job.
         comment(number, f"error: the bot failed, the maintainers see it: {failure(error)}", close=False)
@@ -2001,6 +2049,9 @@ def refresh_pages(number):
         pages = api("GET", f"/repos/{ORG}/{REGISTRY}/branches/pages") or {}
         if built_from((pages.get("commit") or {}).get("message")) != git("rev-parse", "HEAD"):
             index()
+    except TimeoutError as error:
+        # The host did not answer in time, twice: the next request, or the round, writes the site.
+        print(f"the site is not written now, the next request or round writes it: {failure(error)}")
     except Exception as error:
         ERRORS.append(f"the site is not written: {failure(error)}")
 

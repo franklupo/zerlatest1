@@ -36,6 +36,17 @@ and the repository from the workflow (`github.server_url`, `github.repository`),
 | `scan.yml` | every 30 minutes, a push that changes `zerla.toml`, `archives.toml`, `site/`, `tools/` or `policies/`, or by hand | the round of the tags: every new tag of a registered package becomes a version, at most 10 a package a round, one commit a package; then the site again |
 | `stats.yml` | every night at 02:17 UTC, or by hand | the downloads of the day on the branch `stats`, then the index |
 
+A job fails only when the bot or the host failed: a refusal is an answer, and its job ends well.
+
+On Forgejo and Gitea a schedule is not a clock. The host registers the schedules of the workflows again at every
+push to the default branch, with the next time counted from that push, and starts the due ones once a minute. The
+commits of the bot are pushes to `main`: a request that pushes in the minute after `:00` or `:30`, before the host
+looks, moves the round to the next half hour, and a push can cancel a round that is running (seen: no round at 23:30
+with commits of requests at 23:30:06 and 23:30:31; a round cancelled two seconds after it started, by a push). The
+group `pages` of `scan.yml` and `stats.yml` is not the cause: requests have no group, and nothing of that group was
+running. Nothing is lost: the next request writes the site and reads its package, the next round reads every tag.
+On GitHub a schedule may start late under load, never because of a push.
+
 ## What a registry holds
 
 | Where | What |
@@ -103,7 +114,11 @@ so.
 
 A request writes the site only when `main` changed since `pages` was written, and no newer request is still to run:
 that one writes it at its end, so a burst of issues writes the site once. The round writes it every 30 minutes in any
-case. A user with more than 5 open requests (`register` and `version`) gets the next one closed: close the ones no
+case. The push of `pages` replaces it only if it is still the commit the run read: two runs that write it together,
+the second reads it again and stops quietly when it is written from a `main` that holds its own, else writes over it,
+at most 3 times. A host that does not answer in time while the site is written is not a failure: a read of the API
+is asked twice, and then the next request or round writes the site. A README on `pages` stays only for a package
+still registered, with a version. A user with more than 5 open requests (`register` and `version`) gets the next one closed: close the ones no
 longer needed, then open it again.
 
 A name under a domain is proven from the internet only: a domain ending in `.internal`, `.local`, `.localhost`,
