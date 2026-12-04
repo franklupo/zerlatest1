@@ -142,14 +142,10 @@ class TagsOfAnotherFolder(BotTest):
     def test_the_root_reads_its_own_tags(self):
         self.assertEqual(self.tags_read("", {"v1.0.0": "c1", "vendor": "c2", "latest": "c3"}), ["v1.0.0"])
 
-    # BUG: scan_package reads `v2/v1.0.0` as the version `2/v1.0.0` of the package at the root (it starts with `v` and
-    # a digit), refuses it as not SemVer, and writes [refused."v2/v1.0.0"] into the versions.toml of the root: the
-    # tag of the package of the folder v2 shows as a refusal of another package.
-    @unittest.expectedFailure
+    # A tag belongs to the package whose folder is its longest prefix: `v2/v1.0.0` is a tag of the folder v2.
     def test_the_root_ignores_the_tags_of_a_folder_named_v2(self):
         self.assertEqual(self.tags_read("", {"v1.0.0": "c1", "v2/v1.0.0": "c2", "v3-tools/v0.1.0": "c3"}), ["v1.0.0"])
 
-    # BUG: the same for a package in a folder: `a/v1/v1.0.0` (the package of a/v1) is read by the package of `a`.
-    @unittest.expectedFailure
+    # The same for a package in a folder: `a/v1/v1.0.0` is a tag of the package of a/v1.
     def test_a_folder_ignores_the_tags_of_a_folder_inside_it(self):
         self.assertEqual(self.tags_read("a", {"a/v1.0.0": "c1", "a/v1/v1.0.0": "c2"}), ["a/v1.0.0"])

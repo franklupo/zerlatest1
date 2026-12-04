@@ -1586,8 +1586,10 @@ def scan_package(name, request, result):
     waiting = []
     for tag, seen in sorted(tags.items()):
         version = tag[len(tag_prefix):]
-        # A tag that does not start with v and a digit is not meant as a version (vendor, very-old).
-        if not tag.startswith(tag_prefix) or not version[:1].isdigit():
+        # A tag that does not start with v and a digit is not meant as a version (vendor, very-old). A tag belongs to
+        # the package whose folder is its longest prefix: the root reads only v<version>, a folder only
+        # <folder>/v<version>, so a / after the prefix is the tag of a folder inside (v2/v1.0.0, a/v1/v1.0.0).
+        if not tag.startswith(tag_prefix) or not version[:1].isdigit() or "/" in version:
             continue
         if version in versions:
             # A version never changes: a tag moved after it was published is ignored, and a request says so.

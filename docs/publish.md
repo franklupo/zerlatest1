@@ -83,6 +83,7 @@ A version is a tag of the repository: `v1.2.0` for the whole repository, `<direc
 | `v` and a strict SemVer 2.0 version (`v1.2.0`, `v1.0.0-rc.1`) | read |
 | `v` and a digit, not SemVer (`v01.0.0`, `v1.0.0+build.1`, `v0.4.0-.a`) | refused, with the reason |
 | any other (`vendor`, `latest`) | not a version: ignored |
+| the tag of a folder inside (`v2/v1.0.0` for the root, `packages/db/v1/v1.0.0` for `packages/db`) | a tag of that folder: ignored |
 
 Strict SemVer: numbers without leading zeros, a pre-release of 0-9, A-Z, a-z and `-`, no part empty, no build
 metadata (a version is its tag). Two versions that differ only in case, or in `.` and `-` (`1.0.0-RC1` and
