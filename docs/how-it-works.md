@@ -58,7 +58,7 @@ that was running. GitHub queues them, one waiting run per group. The bot does no
 |---|---|
 | `main` | the commit goes on top of `main`, 5 tries. A `register` is rebased and checked again (the same name, a name that starts the other, the same folder). The versions of a package and a change of its `package.toml` are written again over `main` as it is now, entry by entry, never by a rebase that conflicts; the same change made by the other run leaves nothing to commit. A change of `archives.toml` that does not reach `main` is made again by the next round |
 | `pages` | pushed only over the commit the run read; the run that loses reads it again and stops when it is written from a `main` that holds its own, 3 tries |
-| `stats` | the run that loses reads the branch again and writes its totals over it, 5 tries; the same totals leave nothing to write, and the run ends well |
+| `stats` | the run that loses reads the downloads and the branch again and writes its totals over it, 5 tries; a total is the larger of the two, so it never goes down; the same totals leave nothing to write, and the run ends well |
 | `zerla-<tag>` (`update.yml`) | the same merge pushed again; a pull request already opened by the other run is taken, and the run ends well |
 
 A round cancelled this way loses nothing: the run that cancelled it is a round too, and the next one reads every
@@ -153,8 +153,9 @@ it has releases with a zip.
 
 The host counts them (`download_count` of every zip); `stats.yml` writes the difference with the night before. The
 site never asks the host: it reads files already on `pages`. Two runs that push `stats` together: the one rejected
-reads the branch again and writes its totals over it, as a second run of the day does, 5 times at most; when the
-other run wrote the same totals, nothing is left to write and the run ends well, with a note in its log.
+reads the downloads and the branch again and writes its totals over it, as a second run of the day does, 5 times at
+most. A total is the larger of the branch and the read, so it never goes down and a download is never counted twice;
+when the other run wrote the same totals, nothing is left to write and the run ends well, with a note in its log.
 
 ## The site
 

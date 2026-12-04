@@ -2259,13 +2259,14 @@ def stats():
     # Downloads per day (proposal .7): download_count is a total, so a day is the difference with the last run.
     # One file per package on the branch "stats", the last 90 days; a second run on the same day adds to that day.
     today = os.environ.get("STATS_DATE") or datetime.datetime.now(datetime.timezone.utc).date().isoformat()
-    by_package = {}
-    for (name, version), count in downloads().items():
-        by_package.setdefault(name, {})[version] = count
-    # Two runs that push together (Forgejo runs a concurrency group in parallel): the one rejected reads the branch
-    # again and writes its totals over it, as a second run of the day does. When the other run wrote the same totals,
-    # there is nothing left to write: the downloads are on the branch, and the run ends well.
+    # Two runs that push together (Forgejo runs a concurrency group in parallel): the one rejected reads the
+    # downloads and the branch again and writes its totals over it, as a second run of the day does. A total is the
+    # larger of the branch and the read, so it never goes down and a download is never counted twice. When the other
+    # run wrote the same totals, there is nothing left to write: the downloads are on the branch, and the run ends well.
     for attempt in range(5):
+        by_package = {}
+        for (name, version), count in downloads().items():
+            by_package.setdefault(name, {})[version] = count
         work = branch("stats")
         write_stats(work, by_package, today)
         git("add", ".", cwd=work)
@@ -2287,6 +2288,8 @@ def write_stats(work, by_package, today):
         path = os.path.join(work, *name.split("/")) + ".json"
         old = json.load(open(path)) if os.path.exists(path) else {"format": 1, "totals": {}, "days": []}
         day = {v: n - old["totals"].get(v, 0) for v, n in totals.items() if n > old["totals"].get(v, 0)}
+        # A total never goes down: a run that read the host before another one wrote keeps the newer totals.
+        totals = {**old["totals"], **{v: max(n, old["totals"].get(v, 0)) for v, n in totals.items()}}
         days = old["days"]
         if not os.path.exists(path):
             pass  # the first night: the totals so far, not of one day; the days start tomorrow

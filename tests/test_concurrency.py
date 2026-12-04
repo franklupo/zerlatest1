@@ -307,10 +307,8 @@ class Branches(Invariants):
         return json.loads(sh("git", "show", f"stats:{path}", cwd=self.origin))
 
     # Two runs of the stats, the second pushing before the first (test_stats.py: the same totals, one commit).
-    # BUG: stats() reads the downloads once, before its loop. A run rejected at its push reads the branch again and
-    # writes the totals it read at its start over the newer ones of the run that pushed first: the totals go down
-    # (7 then 5), and the next run counts the 2 downloads between them a second time.
-    @unittest.expectedFailure
+    # The run rejected at its push reads the downloads and the branch again: a total is the larger of the two, so the
+    # totals never go down (7 then 5), and the next run never counts the downloads between them a second time.
     def test_stats_stats_totals_never_go_down(self):
         A, B = self.world()
         A.downloads = lambda: {("x/a", "1.0.0"): 5}  # read first, pushed last
