@@ -10,6 +10,12 @@ on:
 # dropped. Two runs that write main meet in the push: the bot puts its commit on top of main and tries again. The
 # site is written by the last request of a burst, not by each one, and a request of a user with 5 older open
 # requests is closed (docs/how-it-works.md).
+# The token of the bot: ZERLA_BOT_TOKEN when the registry has it, else the token of the workflow, enough on GitHub
+# with store = "registry" (docs/setup.md). permissions: what that token may do on GitHub; Forgejo and Gitea read the
+# same file.
+permissions:
+  contents: write
+  issues: write
 jobs:
   request:
     runs-on: ubuntu-latest
@@ -18,7 +24,7 @@ jobs:
         env:
           FORGE_URL: ${{ github.server_url }}
           REGISTRY_REPOSITORY: ${{ github.repository }}
-          ZERLA_BOT_TOKEN: ${{ secrets.ZERLA_BOT_TOKEN }}
+          ZERLA_BOT_TOKEN: ${{ secrets.ZERLA_BOT_TOKEN || github.token }}
           # Only the number: the bot reads the title, the body and the author from the API, as they are now. A body in
           # the environment stops the job when it holds a NUL byte.
           ISSUE_NUMBER: ${{ github.event.issue.number }}
