@@ -255,7 +255,10 @@ that one writes it at its end, so a burst of issues writes the site once. The ro
 case. The push of `pages` replaces it only if it is still the commit the run read: two runs that write it together,
 the second reads it again and stops quietly when it is written from a `main` that holds its own, else writes over it,
 at most 3 times. A host that does not answer in time while the site is written is not a failure: a read of the API
-is asked twice, and then the next request or round writes the site. A README on `pages` stays only for a package
+is asked twice, and then the next request or round writes the site. Every read of the host (a GET of the API, the bytes
+of a zip) that times out or gets a 5xx is asked once more, after a pause of 5 seconds; a write is never sent twice.
+A round whose check of the archives times out twice writes a note in its log and goes on: the next round checks them
+again, and the job does not fail for it. A README on `pages` stays only for a package
 still registered, with a version. A request of a user who has 5 open requests (`register` and `version`) older than it, by number, is closed with
 `too many open requests`: in a burst the newest are closed, whatever the order the runs take. Close the ones no
 longer needed, then reopen it. A reopened request runs again as a new one, once per reopen: its answer is said again

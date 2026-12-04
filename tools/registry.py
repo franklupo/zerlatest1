@@ -201,8 +201,8 @@ def api(method, path, body=None, raw=None, content_type="application/json"):
     request.add_header("Authorization", "token " + TOKEN)
     if data is not None:
         request.add_header("Content-Type", content_type)
-    # A read is asked once more when the host is slow or fails inside (a timeout, a 5xx): under a burst of runs a
-    # host answers late now and then, and a read changes nothing. A write is never sent twice.
+    # A read is asked once more, after a pause, when the host is slow or fails inside (a timeout, a 5xx): under a
+    # burst of runs a host answers late now and then, and a read changes nothing. A write is never sent twice.
     for attempt in (1, 2):
         try:
             text = fetch(request, API_MAX)
@@ -211,14 +211,26 @@ def api(method, path, body=None, raw=None, content_type="application/json"):
             if error.code == 404 and method == "GET":
                 return None
             if method == "GET" and error.code >= 500 and attempt == 1:
+                time.sleep(READ_PAUSE)
                 continue
             # The start of the answer as text, never b'...': a refusal quotes it to the author.
             start = getattr(error, "start", b"") or b""
             text = start.decode("utf-8", "replace") if isinstance(start, bytes) else str(start)
             raise HostError(f"{method} {path}: {error.code} {text.strip()}", error.code)
-        except TimeoutError:
-            if method != "GET" or attempt == 2:
+        except (TimeoutError, urllib.error.URLError) as error:
+            if not timed_out(error) or method != "GET" or attempt == 2:
                 raise
+            time.sleep(READ_PAUSE)
+
+
+# The pause before a read of the host is asked again: a host under load gets a moment before the second try.
+READ_PAUSE = 5
+
+
+def timed_out(error):
+    # The host did not answer in time: the deadline of in_time, or a socket that timed out inside urllib.
+    return isinstance(error, TimeoutError) or (isinstance(error, urllib.error.URLError)
+                                               and isinstance(error.reason, TimeoutError))
 
 
 def git(*args, cwd=ROOT, binary=False):
@@ -1128,6 +1140,10 @@ def check_archives():
     except ArchiveWait:
         pass
     except Exception as error:
+        if timed_out(error):
+            # The host did not answer in time, twice: a note, the round goes on, and the next round checks again.
+            print(f"note: the archives are not checked now, the next round checks them: {failure(error)}")
+            return
         ERRORS.append(f"the archives cannot be checked: {failure(error)}")
 
 
@@ -1348,7 +1364,13 @@ def asset_bytes(archive, release, asset):
     # and with two of one name the host serves either.
     url = f"{FORGE}/attachments/{asset['uuid']}" if asset.get("uuid") else asset.get("browser_download_url") or (
         f"{FORGE}/{ORG}/{archive}/releases/download/{urllib.parse.quote(release['tag_name'], safe='+')}/{asset['name']}")
-    return fetch(forge_request(url), 2 * MAX_ARCHIVE)
+    try:
+        return fetch(forge_request(url), 2 * MAX_ARCHIVE)
+    except (TimeoutError, urllib.error.URLError) as error:
+        if not timed_out(error) or isinstance(error, urllib.error.HTTPError):
+            raise
+        time.sleep(READ_PAUSE)  # a read: asked once more after a pause, as api() does
+        return fetch(forge_request(url), 2 * MAX_ARCHIVE)
 
 
 def one_asset(archive, release, asset_name, mine, files_hash, data):
@@ -3011,10 +3033,11 @@ def refresh_pages(number):
         pages = api("GET", f"/repos/{ORG}/{REGISTRY}/branches/pages") or {}
         if built_from((pages.get("commit") or {}).get("message")) != git("rev-parse", "HEAD"):
             index()
-    except TimeoutError as error:
-        # The host did not answer in time, twice: the next request, or the round, writes the site.
-        print(f"the site is not written now, the next request or round writes it: {failure(error)}")
     except Exception as error:
+        if timed_out(error):
+            # The host did not answer in time, twice: the next request, or the round, writes the site.
+            print(f"the site is not written now, the next request or round writes it: {failure(error)}")
+            return
         ERRORS.append(f"the site is not written: {failure(error)}")
 
 
