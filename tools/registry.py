@@ -1282,7 +1282,7 @@ def same_repository(name, package):
             return f"{package['repository']} does not exist: its tags wait for it"
         package["repository_id"] = found["id"]
         write_package(name, package)
-        commit_main(f"Repository id of {name}")
+        commit_main(f"Repository id of {name}", again=lambda: reapply(name, {"repository_id": found["id"]}, True))
         return None
     found = api("GET", f"/repositories/{package['repository_id']}")
     if found is None:
@@ -1302,8 +1302,23 @@ def same_repository(name, package):
         changed.append(f"owner {package['owner']}")
     if changed:
         write_package(name, package)
-        commit_main(f"Package {name}: " + ", ".join(changed))
+        fields = {"repository": package["repository"], "owner": package["owner"]}
+        commit_main(f"Package {name}: " + ", ".join(changed), again=lambda: reapply(name, fields))
     return None
+
+
+def reapply(name, fields, missing_only=False):
+    # main moved while the round pushed a change of package.toml (another round, a request): the change is written
+    # again over package.toml as main has it now, never by a rebase that conflicts. The same change made by the other
+    # run leaves nothing to commit.
+    path = os.path.join(package_dir(name), "package.toml")
+    if not os.path.exists(path):
+        raise RuntimeError(f"{name} is not on main any more")
+    package = read_toml(path)
+    for key, value in fields.items():
+        if not missing_only or key not in package:
+            package[key] = value
+    write_package(name, package)
 
 
 def versions_state(name):
@@ -1970,7 +1985,27 @@ def stats():
     by_package = {}
     for (name, version), count in downloads().items():
         by_package.setdefault(name, {})[version] = count
-    work = branch("stats")
+    # Two runs that push together (Forgejo runs a concurrency group in parallel): the one rejected reads the branch
+    # again and writes its totals over it, as a second run of the day does. When the other run wrote the same totals,
+    # there is nothing left to write: the downloads are on the branch, and the run ends well.
+    for attempt in range(5):
+        work = branch("stats")
+        write_stats(work, by_package, today)
+        git("add", ".", cwd=work)
+        if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=work, timeout=GIT_TIMEOUT).returncode == 0:
+            if attempt:
+                print("stats: another run wrote these downloads meanwhile: nothing left to write")
+            return
+        git("-c", "user.name=zerla-bot", "-c", "user.email=zerla-bot@localhost", "commit", "-q", "-m",
+            f"Downloads of {today}", cwd=work)
+        if subprocess.run(["git", "push", "-q", authed(f"{FORGE}/{ORG}/{REGISTRY}.git"), "stats"], cwd=work,
+                          capture_output=True, timeout=GIT_TIMEOUT).returncode == 0:
+            return
+        print("stats: the branch moved while the bot pushed: read again")
+    raise RuntimeError("stats moved five times while the bot pushed")
+
+
+def write_stats(work, by_package, today):
     for name, totals in by_package.items():
         path = os.path.join(work, *name.split("/")) + ".json"
         old = json.load(open(path)) if os.path.exists(path) else {"format": 1, "totals": {}, "days": []}
@@ -1978,6 +2013,8 @@ def stats():
         days = old["days"]
         if not os.path.exists(path):
             pass  # the first night: the totals so far, not of one day; the days start tomorrow
+        elif not day and not days:
+            pass  # the first night written already, by another run: nothing new since
         elif days and days[-1][0] == today:
             for v, n in day.items():
                 days[-1][1][v] = days[-1][1].get(v, 0) + n
@@ -1986,11 +2023,6 @@ def stats():
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", newline="\n") as f:
             json.dump({"format": 1, "totals": totals, "days": days[-90:]}, f, separators=(",", ":"))
-    git("add", ".", cwd=work)
-    if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=work).returncode != 0:
-        git("-c", "user.name=zerla-bot", "-c", "user.email=zerla-bot@localhost", "commit", "-q", "-m",
-            f"Downloads of {today}", cwd=work)
-        git("push", "-q", authed(f"{FORGE}/{ORG}/{REGISTRY}.git"), "stats", cwd=work)
 
 
 def zerla_version():

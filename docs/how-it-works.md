@@ -129,7 +129,9 @@ releases of one package never exist; two zips of one version in it are handled a
 ## The downloads
 
 The host counts them (`download_count` of every zip); `stats.yml` writes the difference with the night before. The
-site never asks the host: it reads files already on `pages`.
+site never asks the host: it reads files already on `pages`. Two runs that push `stats` together: the one rejected
+reads the branch again and writes its totals over it, as a second run of the day does, 5 times at most; when the
+other run wrote the same totals, nothing is left to write and the run ends well, with a note in its log.
 
 ## The site
 
