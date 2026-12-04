@@ -97,6 +97,22 @@ An archive closes when its zips would pass `max_size_mb`, or when a maintainer w
 host refuses a zip, the job fails and a maintainer reads why. `maola.lock` keeps the hash of a version, never its
 address, so the zips can move and no project breaks.
 
+The next archive is made before it is needed: when the open archive (the newest that holds releases) passes 80% of
+`max_packages` or of `max_size_mb`, the bot creates `<name>-archive-NNN`, its number after the highest. An empty
+archive after the open one is a spare: a new package goes there once the open one takes no more. The permission to
+create repositories is optional. When the host refuses it (401, 403), the bot opens one issue for the maintainers,
+`needs <name>-archive-NNN`, labelled `archive needed` and marked in its body; it mentions `maintainers` of
+`[registry]`, is updated with a comment when what it says changes, and the round closes it once the repository
+exists (docs/setup.md, "The archives by hand"). Any other error of the host on a create is an error of the job, as
+before. A repository with the name of an archive is used only when it holds a README at most (`LICENSE` and
+`.gitignore` too), on branch `main`, or only releases of Zerla; anything else under that name is named in the issue
+and never written to, and the bot asks for the next number.
+
+When the open archive is full and the next one does not exist, a version that needs it waits: nothing is written for
+its tag, it counts no try and fails no job. Its request gets the label `waiting` and one answer, `waiting: this
+request will go on by itself, nothing to do`: the author learns nothing of archives. The round after the repository
+appears publishes it, closes the request with `published`, and takes the label off.
+
 Runs of the same new package create its release together: the host takes one and answers the others with an error
 (Forgejo a 500, GitHub a 422). Every run that gets an error reads the release again by its tag, with pauses of 1, 2,
 4, 8 and 16 seconds, 60 seconds at most in all, and goes on with it; only a release still missing fails the run. A
@@ -142,7 +158,8 @@ The round reads a refused tag again only when it moves to another commit, or, re
 published yet, once that dependency is: `app 1.0.0` and `lib 1.0.0` tagged together, `app` read first, are both
 published in the same run. A failed tag is read again by every round. A tag whose repository cannot be read (the
 fetch, the tag, its files) 3 times at the same commit becomes a refusal; a failure of the host or of the registry
-(the API, an upload, a full archive) never does, and waits for the next round.
+(the API, an upload, a full archive) never does, and waits for the next round. A version that waits for a new
+archive is not a failure: its request is labelled `waiting` ("The archives").
 
 A tag moved after its version was published is ignored, since a version never changes; the answer of a request says
 so.

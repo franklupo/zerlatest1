@@ -13,6 +13,7 @@ repository) comes from the workflow, never from here. A push that changes it wri
 | `name` | required | the name in the header and in `config.json`; the archives are `<name>-archive-001`, `002`, ... |
 | `pages` | required | the address where the branch `pages` is served: `maola` reads `<pages>/config.json` |
 | `official` | `""` | a prefix only the owner of the registry publishes (`maola/pkg/` for Maola); `""` for none |
+| `maintainers` | `[]` | user names of the host, without `@`: the issue the bot opens for the maintainers (an archive to create by hand) mentions each one, in its body and in every update, so the host mails them; empty, only who watches the repository is told. An entry with `@` or a space is an error of the job, and is not mentioned |
 
 ## `[packages]`
 
@@ -48,6 +49,9 @@ Names under `official` of `[registry]` need no proof: their repository is under 
 |---|---|---|
 | `max_packages` | `10000` | after this many, a new package goes to a new archive; the packages already there stay |
 | `max_size_mb` | `51200` | when the zips of an archive would pass this, the archive closes and the next one opens |
+
+Past 80% of either limit, the bot creates the next archive before it is needed; without the permission to create
+repositories it asks the maintainers in an issue ([setup](setup.md), "The archives by hand").
 
 An archive also closes when a maintainer writes it in `archives.toml`, the answer when the host refuses a zip:
 

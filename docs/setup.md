@@ -8,8 +8,9 @@ publish with an issue and a git tag, and `maola deps add` reads your registry.
 
 What you need:
 
-- an organization (or account) on the host that owns the registry and its archives: the bot creates the archive
-  repositories there, so keep it for the registry, or accept them next to your other repositories;
+- an organization (or account) on the host that owns the registry and its archives: the archive repositories live
+  there, so keep it for the registry, or accept them next to your other repositories. The bot creates them when it
+  may; else a maintainer creates each one by hand when the bot asks ("The archives by hand", below);
 - a bot identity with a token (below, per host);
 - somewhere to serve the branch `pages` (below, per host);
 - optional, a domain for the site and the index.
@@ -42,16 +43,20 @@ workflows start and stop at once: nothing runs.
 
 ## 3. Give the bot a token
 
-The bot pushes to this repository (`main`, `stats`, `pages`), creates the archive repositories, uploads the zips,
-answers and closes issues. Store its token as the secret **`REGISTRY_TOKEN`**, on the organization or on this
-repository.
+The bot pushes to this repository (`main`, `stats`, `pages`), uploads the zips, answers and closes issues, and,
+when it may, creates the archive repositories. Store its token as the secret **`REGISTRY_TOKEN`**, on the
+organization or on this repository.
+
+The permission to create repositories is optional. With it, the bot creates each archive itself. Without it, the bot
+opens an issue when it needs one, and a maintainer creates it ("The archives by hand", below): give it when the bot
+may own repositories in the organization, leave it out when only people may.
 
 ### Forgejo, Gitea, Codeberg
 
 1. Make a user for the bot (`zerla-bot`).
 2. In the organization, make a team for it:
    - permission **Write**, on **all repositories** (so it reaches the archives it creates later);
-   - **Create repositories** allowed;
+   - **Create repositories** allowed, optional: without it a maintainer creates the archives;
    - units: Code, Issues, Releases, Actions.
 3. Add the bot to the team.
 4. As the bot, Settings, Applications, a new token with the scopes:
@@ -60,8 +65,8 @@ repository.
    |---|---|
    | `write:repository` | push the branches, create releases, upload the zips |
    | `write:issue` | answer and close the requests |
-   | `write:organization` | create the archive repositories in the organization |
-   | `read:user` | the avatar of an owner on the site |
+   | `write:organization` | optional: create the archive repositories in the organization |
+   | `read:user` | the avatar of an owner on the site; the account of the bot, to find its own issue |
 
 5. Organization, Settings, Actions, Secrets: `REGISTRY_TOKEN` with the token.
 
@@ -70,13 +75,13 @@ repository.
 The `GITHUB_TOKEN` of a workflow cannot create repositories nor write to another one, so the bot needs its own token.
 A fine-grained personal access token of a bot account:
 
-1. A bot account, member of the organization, allowed to create repositories in it.
+1. A bot account, member of the organization; allowed to create repositories in it, optional.
 2. The organization allows fine-grained tokens (Settings, Personal access tokens).
 3. As the bot: a fine-grained token, resource owner the organization, **All repositories**, with:
 
    | Permission | Access | For |
    |---|---|---|
-   | Administration | Read and write | create the archive repositories |
+   | Administration | Read and write | optional: create the archive repositories |
    | Contents | Read and write | push the branches, releases, the zips |
    | Issues | Read and write | answer and close the requests |
    | Metadata | Read | required by GitHub |
@@ -85,6 +90,31 @@ A fine-grained personal access token of a bot account:
 
 A fine-grained token expires (the organization sets how long): write the date down. A GitHub App does not expire and
 does not need an account; the workflows will take its token with `actions/create-github-app-token` in a later version.
+
+### The archives by hand
+
+When the open archive passes 80% of `[archives]` in `zerla.toml`, or is full, the bot creates the next one,
+`<name>-archive-NNN`. If the host refuses (401, 403: no permission to create repositories), the bot opens one issue,
+titled `needs <name>-archive-NNN`, with the label `archive needed`: why it needs it, and the error of the host. It
+mentions every account of `maintainers` in `[registry]` of `zerla.toml`, so the host mails them: fill it, or only who
+watches the repository is told. While the issue is open the bot updates it, with a comment, and never opens a second
+one. Requests of new packages that need the archive wait, with the label `waiting` and a short answer; their authors
+have nothing to do.
+
+What a maintainer does:
+
+- **Forgejo, Gitea, Codeberg**: in the organization, New repository, the name the issue says, **Initialize
+  repository** checked (a README), default branch `main`. The team of the bot writes to it: a team with access to all
+  repositories does already; else add the repository to the team.
+- **GitHub**: in the organization, New repository, the name the issue says, **Add a README file**, default branch
+  `main`. The token of the bot reaches it: a token on **All repositories** does already; else add the repository to
+  the token.
+
+The next round of the tags (`scan.yml`, every 30 minutes, or by hand) sees it, publishes the versions that waited,
+closes their requests, and closes the issue. The bot uses a repository with that name only when it holds nothing but
+a README (or `LICENSE`, `.gitignore`), or only releases of Zerla. A repository with other files or releases under that
+name is never written to: the issue names it with what it holds, and the bot asks for the next number instead. Rename
+or delete it, and the issue closes at the next round.
 
 ## 4. Turn on the workflows
 
@@ -190,7 +220,8 @@ In the `config.toml` of each user (or of the machines of the company), the owner
 1. Run `scan.yml` by hand: it ends green and the branch `pages` appears, with `config.json`.
 2. Open `<pages>/config.json`: it answers with the name of the registry.
 3. Publish a first package ([publish](publish.md)): the issue gets `published <name> <version>`, and
-   `<name>-archive-001` appears with its release.
+   `<name>-archive-001` appears with its release. Without the permission to create repositories, the request waits
+   and the bot opens `needs <name>-archive-001`: create it ("The archives by hand"), and the next round publishes.
 4. Run `stats.yml` by hand: the branch `stats` appears.
 
 ## GitLab

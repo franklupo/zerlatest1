@@ -8,6 +8,7 @@
 name = "my-registry"                    # shown by the site; the archives are my-registry-archive-001, 002, ...
 pages = "https://registry.example.org"  # where the branch "pages" is served: maola reads <pages>/config.json
 official = ""                           # names only the owner of this repository publishes, "maola/pkg/"; "" for none
+maintainers = []                        # accounts the bot mentions when it needs them, ["anna", "bob"]: the host mails them
 
 [packages]
 max_size_mb = 10                        # the most a zip of a version can weigh

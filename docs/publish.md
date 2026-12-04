@@ -98,7 +98,9 @@ It answers on the issue, in one comment:
 - `published <name> <version>`: the issue closes;
 - `refused <name> <version>: <reason>`: the issue stays open;
 - `failed <name> <version>: <reason>`: the bot or the host failed, not your package; the next round tries again;
-- `<name>: nothing new`, with the refusals that stand: the issue closes.
+- `<name>: nothing new`, with the refusals that stand: the issue closes;
+- `waiting: this request will go on by itself, nothing to do`: the issue stays open with the label `waiting`, and a
+  later round publishes the version and closes it with `published <name> <version>`.
 
 A `register` answers first `registered <name>: <repository> <directory>`, then what happened to the tags, as a
 `version` request does: `no new tag <directory>/v<version> to read yet` when there is none.
