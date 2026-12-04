@@ -63,6 +63,13 @@ class Workflows(BotTest):
                     for folder in re.findall(r"os\.path\.join\(REPO, \"([^\"]+)\"", f.read()):
                         self.assertIn(folder, read, name)
 
+    def test_a_running_round_is_never_cancelled(self):
+        # v0.3.12: rounds cancelled each other in the group pages, and for 40 minutes no round reached its end. One
+        # runs, one waits; the downloads have their own group, so a waiting round never drops a night of them.
+        self.assertIn("concurrency:\n  group: pages\n  cancel-in-progress: false\n", workflow("scan"))
+        self.assertIn("concurrency:\n  group: stats\n  cancel-in-progress: false\n", workflow("stats"))
+        self.assertNotIn("\nconcurrency:", workflow("request"))
+
     def test_the_round_reconciles_at_its_start_and_at_its_end(self):
         with open(REGISTRY_PY, encoding="utf-8") as f:
             src = f.read()

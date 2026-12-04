@@ -68,16 +68,22 @@ push to the default branch, with the next time counted from that push, and start
 commits of the bot are pushes to `main`: a request that pushes in the minute after `:00` or `:30`, before the host
 looks, moves the round to the next half hour, and a push can cancel a round that is running (seen: no round at 23:30
 with commits of requests at 23:30:06 and 23:30:31; a round cancelled two seconds after it started, by a push). The
-group `pages` of `scan.yml` and `stats.yml` is not the cause: requests have no group, and nothing of that group was
+group `pages` of `scan.yml` was not the cause there: requests have no group, and nothing of that group was
 running. Nothing is lost: the next request writes the site and reads its package, the next round reads every tag.
 On GitHub a schedule may start late under load, never because of a push.
 
 ### Runs in parallel
 
-On Forgejo a `concurrency:` group does not queue runs (seen on the test host, December 2026): runs of `scan.yml`
-and `stats.yml`, both in the group `pages`, ran at the same time, and a run that joined the group could cancel one
-that was running. GitHub queues them, one waiting run per group. The bot does not count on the group, and
-`request.yml` has none: every branch it writes is safe when runs write it together.
+On Forgejo a `concurrency:` group without `cancel-in-progress` does not queue runs (seen on the test host, December
+2026, before v0.3.12): runs of `scan.yml` and `stats.yml`, both in the group `pages`, ran at the same time, and a run
+that joined the group could cancel one that was running. Under load the rounds cancelled each other, and for 40
+minutes no round reached its end. Now `scan.yml` has `cancel-in-progress: false` in the group `pages`: a round that
+runs goes to its end, and at most one more waits; a newer waiting round takes the place of an older one, which loses
+nothing, since every round reads every tag. `stats.yml` has a group of its own, `stats`, with the same rule: a round
+waiting in `pages` would otherwise take the place of the downloads of the night; a round and the downloads may run
+together, and both write `pages` safely (below). `request.yml` has no group: a request is never dropped nor waits for
+a round, and a round never waits for a request. The bot does not count on the groups: every branch it writes is safe
+when runs write it together.
 
 | Branch | When two runs write it together |
 |---|---|
@@ -86,8 +92,8 @@ that was running. GitHub queues them, one waiting run per group. The bot does no
 | `stats` | the run that loses reads the downloads and the branch again and writes its totals over it, 5 tries; a total is the larger of the two, so it never goes down; the same totals leave nothing to write, and the run ends well |
 | `zerla-<tag>` (`update.yml`) | the same merge pushed again; a pull request already opened by the other run is taken, and the run ends well |
 
-A round cancelled this way loses nothing: the run that cancelled it is a round too, and the next one reads every
-tag.
+A round cancelled anyway (a host that ignores `cancel-in-progress`, a push, by hand) loses nothing: the next one reads
+every tag, and reconciles every request at its start.
 
 ## What a registry holds
 

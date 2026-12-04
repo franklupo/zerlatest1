@@ -7,8 +7,11 @@ on:
   schedule:
     - cron: "17 2 * * *"
   workflow_dispatch:
+# A group of its own, not the one of the rounds: a round waiting in it would take the place of the downloads of the
+# night. One runs to its end, at most one more waits.
 concurrency:
-  group: pages
+  group: stats
+  cancel-in-progress: false
 # The token of the bot: ZERLA_BOT_TOKEN when the registry has it, else the token of the workflow, enough on GitHub
 # with store = "registry" (docs/setup.md). permissions: what that token may do on GitHub; Forgejo and Gitea read the
 # same file.

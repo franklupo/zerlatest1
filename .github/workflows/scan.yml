@@ -11,8 +11,12 @@ on:
   schedule:
     - cron: "*/30 * * * *"
   workflow_dispatch:
+# One round runs to its end, at most one more waits: cancel-in-progress false, so a round that joins the group
+# never cancels the one running (rounds cancelled each other, and for 40 minutes none ended). A newer waiting round
+# takes the place of an older one, which loses nothing: every round reads every tag.
 concurrency:
   group: pages
+  cancel-in-progress: false
 # The token of the bot: ZERLA_BOT_TOKEN when the registry has it, else the token of the workflow, enough on GitHub
 # with store = "registry" (docs/setup.md). permissions: what that token may do on GitHub; Forgejo and Gitea read the
 # same file.

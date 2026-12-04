@@ -19,6 +19,7 @@
 - An address of `maola.toml` whose host is not ASCII is refused with the punycode to write (`bücher.example`, `xn--bcher-kva.example`; a U+FF0E dot), and an address whose host is an IP address, IPv4 or IPv6 (`https://127.0.0.1/`, `https://[::1]:8443/x`), is refused (docs/publish.md).
 - Every string of `maola.toml` (the description, the keywords, the names of the authors and of `company`, the others too) is read in Unicode NFC before the checks and in what is stored; a combining mark is not refused (docs/publish.md).
 - `tests.yml` runs only for a push or a pull request that changes `tools/`, `tests/`, `.github/` or `docs/`, what the tests read: the data commits of a registry no longer start it at each one and fill the queue of the runner. In a registry it still ends at once (tests/README.md).
+- `scan.yml` has `cancel-in-progress: false` in the group `pages`: a running round goes to its end, and at most one more waits. Under load the rounds cancelled each other, and for 40 minutes no round reached its end. `stats.yml` moves to a group of its own, `stats`, so a waiting round never takes the place of the downloads of the night; requests keep no group (docs/how-it-works.md, "Runs in parallel").
 - `tests/test_github.py` and the GitHub flavour of the fake host; `tests/live/run.py` runs its scenarios on `github.com` too (tests/README.md).
 
 ## v0.3.11
