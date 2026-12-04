@@ -44,7 +44,7 @@ workflows start and stop at once: nothing runs.
 ## 3. Give the bot a token
 
 The bot pushes to this repository (`main`, `stats`, `pages`), uploads the zips, answers and closes issues, and,
-when it may, creates the archive repositories. Store its token as the secret **`REGISTRY_TOKEN`**, on the
+when it may, creates the archive repositories. Store its token as the secret **`ZERLA_BOT_TOKEN`**, on the
 organization or on this repository. git takes it from the environment of the job, as an `http.extraHeader` for the
 host of the registry only (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>`): never in a command line,
 which any process of the runner can read, nor in the address of `origin`.
@@ -70,7 +70,7 @@ may own repositories in the organization, leave it out when only people may.
    | `write:organization` | optional: create the archive repositories in the organization |
    | `read:user` | the avatar of an owner on the site; the account of the bot, to find its own issue |
 
-5. Organization, Settings, Actions, Secrets: `REGISTRY_TOKEN` with the token.
+5. Organization, Settings, Actions, Secrets: `ZERLA_BOT_TOKEN` with the token.
 
 ### GitHub
 
@@ -88,7 +88,7 @@ A fine-grained personal access token of a bot account:
    | Issues | Read and write | answer and close the requests |
    | Metadata | Read | required by GitHub |
 
-4. Organization, Settings, Secrets and variables, Actions: `REGISTRY_TOKEN` with the token.
+4. Organization, Settings, Secrets and variables, Actions: `ZERLA_BOT_TOKEN` with the token.
 
 A fine-grained token expires (the organization sets how long): write the date down. A GitHub App does not expire and
 does not need an account; the workflows will take its token with `actions/create-github-app-token` in a later version.

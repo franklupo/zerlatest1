@@ -32,7 +32,7 @@ class Workflows(BotTest):
         for name in ("request", "scan", "stats", "update"):
             with self.subTest(name):
                 text = workflow(name)
-                self.assertNotIn("REGISTRY_TOKEN}@", text)
+                self.assertNotIn("ZERLA_BOT_TOKEN}@", text)
                 self.assertIn("GIT_CONFIG_VALUE_0", text)
                 self.assertIn("printf", text)
 

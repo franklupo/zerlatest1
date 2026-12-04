@@ -13,7 +13,7 @@ The registry of Maola is one of these: `maola-lang/zerla-index`, at <https://zer
 
 1. Make a repository from this one, in an organization of yours.
 2. Copy `zerla.toml.example` to `zerla.toml`, write `name` and `pages`.
-3. Give the bot a token, as the secret `REGISTRY_TOKEN`.
+3. Give the bot a token, as the secret `ZERLA_BOT_TOKEN`.
 4. Serve the branch `pages`.
 
 Then people publish with an issue and a git tag ([publish](docs/publish.md)), and `maola deps add` reads your

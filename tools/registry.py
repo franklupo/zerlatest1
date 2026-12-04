@@ -12,7 +12,7 @@ import base64, datetime, hashlib, http.client, io, ipaddress, shutil, json, os, 
 # Where the registry runs: from the workflow (github.server_url, github.repository), the same on GitHub, Forgejo
 # and Gitea; what it is: zerla.toml at the root, the only file to write after the clone.
 FORGE = os.environ["FORGE_URL"].rstrip("/")
-TOKEN = os.environ["REGISTRY_TOKEN"]
+TOKEN = os.environ["ZERLA_BOT_TOKEN"]
 ORG, REGISTRY = os.environ["REGISTRY_REPOSITORY"].split("/")
 with open(os.path.join(os.getcwd(), "zerla.toml"), "rb") as config_file:
     CONFIG = tomllib.load(config_file)

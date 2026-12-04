@@ -3,6 +3,10 @@
 
 # Changelog
 
+## v0.3.11
+
+- The secret of the bot is `ZERLA_BOT_TOKEN`, the token of the bot of Zerla, no longer `REGISTRY_TOKEN`. A registry adds the secret with the new name before it takes this version, and removes the old one after (docs/setup.md).
+
 ## v0.3.10
 
 - A tag belongs to the package whose folder is its longest prefix: the package at the root reads only `v<version>`, a package in a folder only `<folder>/v<version>`. `v2/v1.0.0` (a tag of the folder `v2`) is no longer refused as a version of the root, nor `a/v1/v1.0.0` as a version of `a` (docs/publish.md).

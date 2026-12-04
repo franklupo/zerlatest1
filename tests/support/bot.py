@@ -44,7 +44,7 @@ _REAL_CONTEXT = ssl._create_default_https_context
 
 
 def load(root, token="SECRET-TOKEN"):
-    os.environ.update(FORGE_URL=FORGE, REGISTRY_TOKEN=token, REGISTRY_REPOSITORY=f"{ORG}/{REGISTRY}")
+    os.environ.update(FORGE_URL=FORGE, ZERLA_BOT_TOKEN=token, REGISTRY_REPOSITORY=f"{ORG}/{REGISTRY}")
     here = os.getcwd()
     os.chdir(root)
     ssl._create_default_https_context = _context
