@@ -45,7 +45,9 @@ workflows start and stop at once: nothing runs.
 
 The bot pushes to this repository (`main`, `stats`, `pages`), uploads the zips, answers and closes issues, and,
 when it may, creates the archive repositories. Store its token as the secret **`REGISTRY_TOKEN`**, on the
-organization or on this repository.
+organization or on this repository. git takes it from the environment of the job, as an `http.extraHeader` for the
+host of the registry only (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>`): never in a command line,
+which any process of the runner can read, nor in the address of `origin`.
 
 The permission to create repositories is optional. With it, the bot creates each archive itself. Without it, the bot
 opens an issue when it needs one, and a maintainer creates it ("The archives by hand", below): give it when the bot

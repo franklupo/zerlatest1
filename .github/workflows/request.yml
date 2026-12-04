@@ -24,7 +24,11 @@ jobs:
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           ISSUE_ACTION: ${{ github.event.action }}
         run: |
-          git clone -q "${FORGE_URL/:\/\//://x-access-token:${REGISTRY_TOKEN}@}/${REGISTRY_REPOSITORY}.git" registry
+          # The token goes to git through the environment, never in a command line nor in the address of origin:
+          # printf is a builtin of bash, so no process shows it. The bot adds the same header to every git it runs.
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.${FORGE_URL}/.extraHeader" GIT_TERMINAL_PROMPT=0
+          export GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$REGISTRY_TOKEN" | base64 -w0)"
+          git clone -q "${FORGE_URL}/${REGISTRY_REPOSITORY}.git" registry
           cd registry
           [ -f zerla.toml ] || { echo "no zerla.toml: the registry is not configured yet"; exit 0; }
           python3 tools/registry.py issue

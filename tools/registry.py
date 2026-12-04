@@ -7,7 +7,7 @@
 #   scan [name]     finds the new tags of the registered packages and publishes them
 #   update          opens a pull request with the newest version of Zerla
 #   index           writes the branch "pages": config.json, search.json, index/<name>.json
-import datetime, hashlib, http.client, io, ipaddress, shutil, json, os, re, socket, ssl, subprocess, sys, tempfile, threading, time, tomllib, unicodedata, urllib.error, urllib.parse, urllib.request, zipfile
+import base64, datetime, hashlib, http.client, io, ipaddress, shutil, json, os, re, socket, ssl, subprocess, sys, tempfile, threading, time, tomllib, unicodedata, urllib.error, urllib.parse, urllib.request, zipfile
 
 # Where the registry runs: from the workflow (github.server_url, github.repository), the same on GitHub, Forgejo
 # and Gitea; what it is: zerla.toml at the root, the only file to write after the clone.
@@ -111,7 +111,8 @@ def failure(error):
         text = f"git {error.cmd[1]} took more than {error.timeout:g} seconds"
     else:
         text = str(error)
-    return cut(text.replace(TOKEN, "***"), 300)
+    secret = base64.b64encode(f"x-access-token:{TOKEN}".encode()).decode()
+    return cut(text.replace(TOKEN, "***").replace(secret, "***"), 300)
 
 
 class SameHost(urllib.request.HTTPRedirectHandler):
@@ -225,11 +226,23 @@ def git(*args, cwd=ROOT, binary=False):
     return out.stdout if binary else out.stdout.decode().strip()
 
 
-def authed(url):
-    # The token goes only to this host: a repository anywhere else is read without it.
-    if not url.startswith(FORGE + "/"):
-        return url
-    return url.replace("://", f"://x-access-token:{TOKEN}@", 1)
+def git_auth():
+    # git takes the token from its environment, never from a command line nor an address: any process of the runner
+    # may read a command line (ps), and an address with the token ends in .git/config and in the errors of git. One
+    # http.<host>/.extraHeader in GIT_CONFIG_COUNT/KEY/VALUE, after the ones already there (the workflow sets the same,
+    # for its clone): the token goes only to the host of the registry, a repository anywhere else is read without it.
+    # Every git of this run inherits it. No prompt: a refusal of the host fails the step at once.
+    key = f"http.{FORGE}/.extraHeader"
+    value = "Authorization: Basic " + base64.b64encode(f"x-access-token:{TOKEN}".encode()).decode()
+    count = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
+    at = next((i for i in range(count) if os.environ.get(f"GIT_CONFIG_KEY_{i}") == key), count)
+    os.environ[f"GIT_CONFIG_KEY_{at}"] = key
+    os.environ[f"GIT_CONFIG_VALUE_{at}"] = value
+    os.environ["GIT_CONFIG_COUNT"] = str(max(count, at + 1))
+    os.environ["GIT_TERMINAL_PROMPT"] = "0"
+
+
+git_auth()
 
 
 def package_dir(name):
@@ -1461,7 +1474,7 @@ def read_manifest(files):
 def remote_tags(package):
     # The tags of the repository and the object each one names, peeled: an annotated tag gives its commit.
     tags = {}
-    for line in git("ls-remote", "--tags", authed(package["repository"])).splitlines():
+    for line in git("ls-remote", "--tags", package["repository"]).splitlines():
         commit, ref = line.split("\t")
         if ref.endswith("^{}"):
             tags[ref[10:-3]] = commit
@@ -1726,7 +1739,7 @@ def read_tag(checkout, package, directory, name, tag, version):
     # the repository's, and counts a try (Unreadable); a refusal stays a refusal.
     try:
         git("init", "-q", cwd=checkout)
-        git("fetch", "-q", "--depth", "1", authed(package["repository"]), f"refs/tags/{tag}", cwd=checkout)
+        git("fetch", "-q", "--depth", "1", package["repository"], f"refs/tags/{tag}", cwd=checkout)
         kind = git("cat-file", "-t", "FETCH_HEAD^{}", cwd=checkout)
         if kind != "commit":
             raise Refused(f"the tag points to a {kind}, not a commit")
@@ -2174,7 +2187,7 @@ def owners(old_pages):
 def branch(name):
     # A checkout of a branch of the registry, or an empty folder when the branch does not exist yet.
     folder = tempfile.mkdtemp()
-    if subprocess.run(["git", "clone", "-q", "--depth", "1", "-b", name, authed(f"{FORGE}/{ORG}/{REGISTRY}.git"), folder],
+    if subprocess.run(["git", "clone", "-q", "--depth", "1", "-b", name, f"{FORGE}/{ORG}/{REGISTRY}.git", folder],
                       capture_output=True, timeout=GIT_TIMEOUT).returncode != 0:
         git("init", "-q", "-b", name, cwd=folder)
     return folder
@@ -2200,7 +2213,7 @@ def stats():
             return
         git("-c", "user.name=zerla-bot", "-c", "user.email=zerla-bot@localhost", "commit", "-q", "-m",
             f"Downloads of {today}", cwd=work)
-        if subprocess.run(["git", "push", "-q", authed(f"{FORGE}/{ORG}/{REGISTRY}.git"), "stats"], cwd=work,
+        if subprocess.run(["git", "push", "-q", f"{FORGE}/{ORG}/{REGISTRY}.git", "stats"], cwd=work,
                           capture_output=True, timeout=GIT_TIMEOUT).returncode == 0:
             return
         print("stats: the branch moved while the bot pushed: read again")
@@ -2501,7 +2514,7 @@ def push_pages(site, head, lease):
     # runs that write the site together: the second is rejected, reads pages again and, when it is written from a
     # main that holds this one, stops quietly; else pages is from an older main, and this site goes over it. Three
     # tries, then the job fails and the next request or round writes it.
-    url = authed(f"{FORGE}/{ORG}/{REGISTRY}.git")
+    url = f"{FORGE}/{ORG}/{REGISTRY}.git"
     for attempt in range(3):
         push = subprocess.run(["git", "push", "-q", f"--force-with-lease=refs/heads/pages:{lease}", url, "pages"],
                               cwd=site, capture_output=True, timeout=GIT_TIMEOUT)
@@ -2584,7 +2597,7 @@ def update():
                 "\n\nMerge it by hand: docs/update.md."})
         print(title)
         return
-    git("push", "-q", "-f", authed(f"{FORGE}/{ORG}/{REGISTRY}.git"), branch)
+    git("push", "-q", "-f", f"{FORGE}/{ORG}/{REGISTRY}.git", branch)
     # What changes: the sections of CHANGELOG.md newer than the version of this registry.
     changelog = git("show", f"zerla/{latest}:CHANGELOG.md")
     sections = []
