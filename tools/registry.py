@@ -185,6 +185,13 @@ def forge_request(url):
     return urllib.request.Request(url, headers={"Authorization": "token " + TOKEN})
 
 
+class HostError(RuntimeError):
+    # An answer of the host with an error code: the text says it as before, code keeps it for who reads it.
+    def __init__(self, text, code):
+        super().__init__(text)
+        self.code = code
+
+
 def api(method, path, body=None, raw=None, content_type="application/json"):
     data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
     request = urllib.request.Request(FORGE + "/api/v1" + path, data=data, method=method)
@@ -202,7 +209,7 @@ def api(method, path, body=None, raw=None, content_type="application/json"):
                 return None
             if method == "GET" and error.code >= 500 and attempt == 1:
                 continue
-            raise RuntimeError(f"{method} {path}: {error.code} {getattr(error, 'start', b'')!r}")
+            raise HostError(f"{method} {path}: {error.code} {getattr(error, 'start', b'')!r}", error.code)
         except TimeoutError:
             if method != "GET" or attempt == 2:
                 raise
@@ -710,11 +717,18 @@ def check(name, version, manifest, data):
         raise refusal
 
 
+# The repositories of the archives as the last list of the organization gave them: archive_problem reads them.
+ARCHIVE_INFO = {}
+
+
 def archives():
     found, page = [], 1
     while True:
         batch = api("GET", f"/orgs/{ORG}/repos?limit=50&page={page}") or []
-        found += [r["name"] for r in batch if re.fullmatch(ARCHIVE_PREFIX + r"\d{3}", r["name"])]
+        for r in batch:
+            if re.fullmatch(ARCHIVE_PREFIX + r"\d{3}", r["name"]):
+                found.append(r["name"])
+                ARCHIVE_INFO[r["name"]] = r
         if len(batch) < 50:
             return sorted(found)
         page += 1
@@ -757,25 +771,262 @@ def size_of(archive):
     return sum(a["size"] for r in releases(archive) for a in r.get("assets") or [])
 
 
-def full(archive, more):
-    # The archive would pass max_size_mb with `more` bytes: it closes.
-    if size_of(archive) + more > settings()["max_size_mb"] * 1024 * 1024:
+def full(archive, more, found=None):
+    # The archive would pass max_size_mb with `more` bytes: it closes. found: its releases, when the caller read them.
+    size = size_of(archive) if found is None else sum(a["size"] for r in found for a in r.get("assets") or [])
+    if size + more > settings()["max_size_mb"] * 1024 * 1024:
         close_archive(archive)
         return True
     return False
 
 
-def current_archive(more=0):
-    # The last archive, or a new one when it is closed, full, or holds max_packages packages. The new number follows
-    # the highest one: an archive removed by hand leaves a gap, and counting them would name one that exists.
+# The next archive is made before it is needed: when the open one passes this share of max_packages or max_size_mb.
+AHEAD = 0.8
+# The files a repository made by hand for an archive may hold: what the host writes when it makes one with a README.
+ARCHIVE_FILES = {"README.md", "LICENSE", ".gitignore"}
+# The issue of the bot for the maintainers, found by this line of its body, and its label.
+ARCHIVE_MARK = "<!-- zerla: archive needed -->"
+ARCHIVE_LABEL = "archive needed"
+# A request that waits for an archive: its label, and its one answer. The author learns nothing of archives.
+WAITING_LABEL = "waiting"
+WAITING = "waiting: this request will go on by itself, nothing to do"
+LABEL_COLORS = {ARCHIVE_LABEL: "#d93f0b", WAITING_LABEL: "#fbca04"}
+# The next archive the host refused to create in this run, with why: asked once a run, not once a package.
+REFUSED_CREATE = {}
+# The account of the bot, read once: the issue for the maintainers is the one it opened.
+BOT = {}
+USER_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+
+
+class ArchiveWait(Exception):
+    # No archive takes a new package and the next one cannot be made by the bot: the issue for the maintainers says
+    # which. A version that needs it waits, counts no try, and the round after the repository appears publishes it.
+    pass
+
+
+def zerla_release(release):
+    # A release the bot writes: a name of a package with + for /, and only zips named by a version.
+    return valid_name(release.get("tag_name", "").replace("+", "/")) and all(
+        a.get("name", "").endswith(".zip") and SEMVER.fullmatch(a["name"][:-4]) for a in release.get("assets") or [])
+
+
+def archive_problem(archive, found):
+    # Why a repository with the name of an archive is not one the bot writes to, or None. One made by hand is used
+    # when it is empty or holds only releases of Zerla; anything else under that name is never written to.
+    if found:
+        other = [r.get("tag_name", "") for r in found if not zerla_release(r)]
+        return f"it holds releases that are not of Zerla: {', '.join(other[:5])}" if other else None
+    info = ARCHIVE_INFO.get(archive) or api("GET", f"/repos/{ORG}/{archive}")
+    if info is None:
+        return "the bot cannot read it: give the team of the bot Write on it"
+    if info.get("empty"):
+        return "it has no commit: create it with a README, so a release has a commit to point to"
+    if info.get("default_branch") not in (None, "main"):
+        return f"its default branch is {info.get('default_branch')}, an archive has main"
+    files = api("GET", f"/repos/{ORG}/{archive}/contents") or []
+    other = sorted(f.get("name", "") for f in files if f.get("name") not in ARCHIVE_FILES)
+    return f"it holds files that are not of an archive: {', '.join(other[:5])}" if other else None
+
+
+def archive_line():
+    # The archives as the host has them, read from the newest: the open one (the newest that holds releases), the
+    # spares after it (made ahead, by the bot or by hand, still empty), the names that cannot be used, with why.
     names = archives()
-    if (names and names[-1] not in closed() and len(releases(names[-1])) < settings()["max_packages"]
-            and not full(names[-1], more)):
-        return names[-1]
-    name = f"{ARCHIVE_PREFIX}{int(names[-1][-3:]) + 1 if names else 1:03d}"
-    api("POST", f"/orgs/{ORG}/repos", {"name": name, "auto_init": True, "default_branch": "main",
-                                       "description": "The archives of Zerla: one release per package, one zip per version"})
-    return name
+    spares, wrong = [], {}
+    for archive in reversed(names):
+        found = releases(archive)
+        problem = archive_problem(archive, found)
+        if problem:
+            wrong[archive] = problem
+        elif found:
+            return {"names": names, "open": archive, "releases": found, "spares": spares, "wrong": wrong}
+        else:
+            spares.insert(0, archive)
+    return {"names": names, "open": None, "releases": [], "spares": spares, "wrong": wrong}
+
+
+def load_of(archive, found, limits):
+    size = sum(a["size"] for r in found for a in r.get("assets") or [])
+    return (f"`{archive}` holds {len(found):,} of {limits['max_packages']:,} packages and {size / 1048576:,.1f} of "
+            f"{limits['max_size_mb']:,} MB (`[archives]` of zerla.toml)", size)
+
+
+def current_archive(more=0, first=True):
+    # The archive a new package goes to: the open one, while it is not closed and takes max_packages and max_size_mb,
+    # else the first spare after it, else a new one, its number after the highest (a gap left by hand is not filled).
+    # Past AHEAD of the open one, the next is made before it is needed. When the host refuses to make it (401, 403,
+    # no permission to create repositories), the issue for the maintainers says which, and a package that needs it
+    # waits (ArchiveWait). first: the first archive is made only for a package, not by the round.
+    line = archive_line()
+    if not line["names"] and not first:
+        return None
+    limits = settings()
+    candidates = ([(line["open"], line["releases"])] if line["open"] else []) + [(s, []) for s in line["spares"]]
+    chosen = next((c for c in candidates if c[0] not in limits["closed"] and len(c[1]) < limits["max_packages"]
+                   and not full(c[0], more, c[1])), None)
+    load = load_of(line["open"], line["releases"], limits) if line["open"] else ("", 0)
+    need = None
+    if chosen:
+        later = line["spares"][line["spares"].index(chosen[0]) + 1:] if chosen[0] in line["spares"] else line["spares"]
+        if (not later and chosen[0] == line["open"] and (len(chosen[1]) >= AHEAD * limits["max_packages"]
+                                                         or load[1] >= AHEAD * limits["max_size_mb"] * 1024 * 1024)):
+            try:
+                need = make_next(line, f"{load[0]}: past {AHEAD:.0%}, the next archive is made before it is needed. "
+                                       f"Nothing waits for it yet.")
+            except Exception as error:
+                ERRORS.append(f"the next archive cannot be created: {failure(error)}")
+    else:
+        why = (f"{load[0]}" + (", and it is closed in archives.toml" if line["open"] in limits["closed"] else "")
+               if line["open"] else "There is no open archive")
+        need = make_next(line, f"{why}: it takes no new package, and the versions of new packages wait for the next "
+                               f"archive.")
+        if need is None:
+            chosen = (next_name(line), [])
+    tell_maintainers(need, line["wrong"], close=not first)
+    if chosen:
+        return chosen[0]
+    raise ArchiveWait(f"no archive takes a new package: {need['name']} is needed")
+
+
+def next_name(line):
+    return f"{ARCHIVE_PREFIX}{int(line['names'][-1][-3:]) + 1 if line['names'] else 1:03d}"
+
+
+def make_next(line, why):
+    # Creates the next archive: None when it exists now, else what the issue for the maintainers says. Any other error
+    # of the host stays an error. A repository made meanwhile (another run, a maintainer) is taken when it is usable.
+    name = next_name(line)
+    if name not in REFUSED_CREATE:
+        try:
+            api("POST", f"/orgs/{ORG}/repos", {"name": name, "auto_init": True, "default_branch": "main",
+                                               "description": "The archives of Zerla: one release per package, one "
+                                                              "zip per version"})
+            return None
+        except HostError as error:
+            if error.code not in (401, 403):
+                if made_meanwhile(name):
+                    return None
+                raise
+            REFUSED_CREATE[name] = failure(error)
+        except Exception:
+            if made_meanwhile(name):
+                return None
+            raise
+    return {"name": name, "why": why, "refused": REFUSED_CREATE[name]}
+
+
+def made_meanwhile(name):
+    try:
+        return api("GET", f"/repos/{ORG}/{name}") is not None and archive_problem(name, releases(name)) is None
+    except Exception:
+        return False
+
+
+def check_archives():
+    # The round: the next archive made ahead, or asked of the maintainers, and their issue closed once it exists.
+    try:
+        current_archive(first=False)
+    except ArchiveWait:
+        pass
+    except Exception as error:
+        ERRORS.append(f"the archives cannot be checked: {failure(error)}")
+
+
+def maintainers():
+    # [registry] maintainers of zerla.toml: the accounts the issue for the maintainers mentions, so the host mails them.
+    names = CONFIG["registry"].get("maintainers", [])
+    if not isinstance(names, list):
+        ERRORS.append("zerla.toml: `maintainers` of [registry] is not a list of user names")
+        return []
+    bad = [n for n in names if not isinstance(n, str) or not USER_NAME.fullmatch(n)]
+    if bad:
+        ERRORS.append(f"zerla.toml: `maintainers` of [registry] has what is not a user name (no @, no space): "
+                      f"{', '.join(map(str, bad))}")
+    return [n for n in names if n not in bad]
+
+
+def bot_login():
+    if "login" not in BOT:
+        BOT["login"] = (api("GET", "/user") or {}).get("login", "")
+    if not BOT["login"]:
+        raise RuntimeError("the bot cannot read its own account (GET /user, scope read:user)")
+    return BOT["login"]
+
+
+def archive_issue():
+    # The open issue the bot wrote for the maintainers, or None: its mark, and its author the bot.
+    me, page = bot_login(), 1
+    while True:
+        batch = api("GET", f"/repos/{ORG}/{REGISTRY}/issues?state=open&type=issues&limit=50&page={page}") or []
+        for item in batch:
+            if ARCHIVE_MARK in (item.get("body") or "") and (item.get("user") or {}).get("login") == me:
+                return item
+        if len(batch) < 50:
+            return None
+        page += 1
+
+
+def tell_maintainers(need, wrong, close):
+    # One issue for the maintainers, opened when an archive is needed and the bot cannot make it, or a name of an
+    # archive is taken by something else; updated, never opened twice; closed by the round once nothing is asked.
+    if not need and not wrong and not close:
+        return
+    try:
+        found = archive_issue()
+        if not need and not wrong:
+            if found:
+                comment(found["number"], "the archives are in order now: closed by the bot", close=True)
+            return
+        mentions = " ".join(f"@{n}" for n in maintainers())
+        title = f"needs {need['name']}" if need else "archives: names that cannot be used"
+        parts = [ARCHIVE_MARK]
+        if need:
+            parts += [f"The bot needs the repository `{ORG}/{need['name']}`, and the host refused to create it:",
+                      fenced(need["refused"]), need["why"],
+                      f"Create it by hand: in `{ORG}`, a repository named `{need['name']}`, initialized with a README, "
+                      f"default branch `main`, that the team of the bot writes to (docs/setup.md, \"The archives by "
+                      f"hand\"). Or give the bot the permission to create repositories. The next round uses it and "
+                      f"closes this issue."]
+        if wrong:
+            parts += ["These repositories have the name of an archive and are not one: the bot never writes to them. "
+                      "Rename or delete them, or make them usable:",
+                      "\n".join(f"- `{ORG}/{n}`: {why}" for n, why in sorted(wrong.items()))]
+        if mentions:
+            parts.append(f"For {mentions}.")
+        body = "\n\n".join(parts)
+        if found is None:
+            created = api("POST", f"/repos/{ORG}/{REGISTRY}/issues", {"title": title, "body": body})
+            set_label(created["number"], ARCHIVE_LABEL, True, [])
+        elif found.get("body") != body or found.get("title") != title:
+            api("PATCH", f"/repos/{ORG}/{REGISTRY}/issues/{found['number']}", {"title": title, "body": body})
+            note = f"updated: {title}" + (f"\n\nFor {mentions}." if mentions else "")
+            api("POST", f"/repos/{ORG}/{REGISTRY}/issues/{found['number']}/comments", {"body": note})
+    except Exception as error:
+        ERRORS.append(f"the issue for the maintainers is not written: {failure(error)}")
+
+
+def label_id(name):
+    page = 1
+    while True:
+        batch = api("GET", f"/repos/{ORG}/{REGISTRY}/labels?limit=50&page={page}") or []
+        found = next((l["id"] for l in batch if l.get("name") == name), None)
+        if found is not None:
+            return found
+        if len(batch) < 50:
+            break
+        page += 1
+    return api("POST", f"/repos/{ORG}/{REGISTRY}/labels", {"name": name, "color": LABEL_COLORS[name]})["id"]
+
+
+def set_label(number, name, on, labels=None):
+    # Puts the label on the issue, or takes it off. labels: those the issue has, None to read them.
+    if labels is None:
+        labels = (api("GET", f"/repos/{ORG}/{REGISTRY}/issues/{number}") or {}).get("labels") or []
+    there = next((l for l in labels if l.get("name") == name), None)
+    if on and not there:
+        api("POST", f"/repos/{ORG}/{REGISTRY}/issues/{number}/labels", {"labels": [label_id(name)]})
+    elif not on and there:
+        api("DELETE", f"/repos/{ORG}/{REGISTRY}/issues/{number}/labels/{there['id']}")
 
 
 def release_of(archive, name):
@@ -988,7 +1239,8 @@ def new_result():
     # What a scan decided in this run: a request answers only these. notes are facts for the author (a tag that
     # moved), never a reason to keep a request open. others: the versions of other packages a request published,
     # whose refusal waited for its package.
-    return {"published": [], "refused": [], "failed": [], "notes": [], "others": []}
+    # waiting: the versions that wait for an archive (ArchiveWait); the author is told only WAITING.
+    return {"published": [], "refused": [], "failed": [], "notes": [], "others": [], "waiting": []}
 
 
 def scan(only=None):
@@ -996,6 +1248,8 @@ def scan(only=None):
     # repository) goes to ERRORS and the round goes on with the others; the command fails at the end. A request
     # (only) reads the new tags, the tags that moved, and every refused and failed tag of its package.
     result = new_result()
+    if not only:
+        check_archives()
     for name in registered():
         if not only or name == only:
             scan_package(name, bool(only), result)
@@ -1243,6 +1497,11 @@ def publish(name, package, directory, tag, version, seen, result):
         refuse(name, tag, version, seen, str(reason), result, reason.waits_for)
     except Unreadable as error:
         failed(name, tag, version, seen, str(error), result, counts=True)
+    except ArchiveWait as wait:
+        # Not the author's, not an error of the job: the maintainers have their issue, and the round publishes it
+        # once the archive exists. Nothing is written for the tag, and no try is counted.
+        result["waiting"].append(f"{name} {version}")
+        print(f"{name} {version} waits: {wait}")
     except Exception as error:
         # The host or the registry (the API, an upload, the archive, a write): never the author's, so no try is
         # counted and every round tries again; a zip already uploaded is taken from its archive.
@@ -1350,6 +1609,7 @@ def close_published(published, skip=None):
             lines = [f"published {line}" for line in by_name[words[1]] if f"published {line}" not in said]
             if lines:
                 comment(item["number"], "\n".join(lines), close=True)
+            set_label(item["number"], WAITING_LABEL, False, item.get("labels") or [])
         except Exception as error:
             print(f"warning: issue {item['number']} is not closed: {failure(error)}", file=sys.stderr)
 
@@ -2156,10 +2416,24 @@ def answer(number, name, result, registered_as=None):
         head = [f"registered {name}: {registered_as['repository']}" + (f" {directory}" if directory else "")]
         if not lines:
             lines = [f"no new tag {directory + '/' if directory else ''}v<version> to read yet"]
+    if result["waiting"]:
+        # The author learns only that the request goes on by itself: one answer, the label, nothing of archives.
+        said = any(WAITING in (c.get("body") or "") for c in comments(number))
+        if not said or lines:
+            comment(number, "\n".join(head + lines + result["notes"] + ([] if said else [WAITING])), close=False)
+        try:
+            set_label(number, WAITING_LABEL, True)
+        except Exception as error:
+            print(f"warning: the label {WAITING_LABEL} is not on issue {number}: {failure(error)}", file=sys.stderr)
+        return
     if not lines:
         standing = standing_refusals(name)
         lines = [f"{name}: nothing new"] + (["refused before, until the tag moves:"] + standing if standing else [])
     comment(number, "\n".join(head + lines + result["notes"]), close=not result["refused"] and not result["failed"])
+    try:
+        set_label(number, WAITING_LABEL, False)
+    except Exception as error:
+        print(f"warning: the label {WAITING_LABEL} stays on issue {number}: {failure(error)}", file=sys.stderr)
 
 
 def issue():
