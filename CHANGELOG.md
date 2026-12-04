@@ -6,6 +6,7 @@
 ## v0.3.9
 
 - A request is told what `main` owes it, not what its run saw: the versions of its package published on `main` since the issue was opened and not yet said by the bot on it. Every round reconciles every open request, and every closed request still labelled `waiting` (told, label off), at its start and at its end; a `register` whose commit `Register <name> (#<number>)` is on `main` with no answer of the bot for 15 minutes gets the answer of its cancelled run. A request no longer says `nothing new` when its clone already held the versions another run published for it, and no request stays open with no answer after a cancelled run (docs/how-it-works.md, "The answers come from `main`").
+- Two runs that post the same answer in the same second (#355, #421, #429) keep one: after its post a run reads the comments of the bot again, and deletes its own when an older comment of the bot has the same text. The oldest stays, whatever the order of the runs.
 
 ## v0.3.8
 

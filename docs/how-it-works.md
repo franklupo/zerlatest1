@@ -181,7 +181,9 @@ answer says `registered <name>:`): a `register` the bot refused stays as it is, 
 opened together, the one that lost the name is answered by its own run, `<name> is already registered by #<number>`,
 never closed by the `published` of the other. The commit of a register names its issue, `Register <name> (#<number>)`:
 the refusal reads it from `main`. A `register` that took its name, reopened, reads its tags as a `version` request. Right before an answer the bot reads the issue again: closed by another run meanwhile, it
-says nothing; the same text is never said twice. What the bot has said is read only from its own comments: a line
+says nothing; the same text is never said twice. Two runs that answer in the same second both look before either
+posts: after its post each reads the comments again, and the one whose comment has the same text as an older comment
+of the bot deletes its own, so the oldest stays. What the bot has said is read only from its own comments: a line
 `published ...` or `error: ...` written by anyone else is never taken for an answer of the bot. An error of the host while it closes another issue is written in
 the log, and the request goes on.
 

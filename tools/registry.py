@@ -2679,10 +2679,27 @@ def comment(number, text, close, fence=True, last=False, closed_ok=False):
     body = fenced(text) if fence else text
     said = comments(number)
     if not any(c.get("body") == body for c in (said[-1:] if last else said)):
-        api("POST", f"/repos/{ORG}/{REGISTRY}/issues/{number}/comments", {"body": body})
+        mine = api("POST", f"/repos/{ORG}/{REGISTRY}/issues/{number}/comments", {"body": body})
+        drop_twin(number, body, mine, last)
     if close:
         api("PATCH", f"/repos/{ORG}/{REGISTRY}/issues/{number}", {"state": "closed"})
     return True
+
+
+def drop_twin(number, body, mine, last):
+    # Two runs that answer together both look before either posts, and both post (seen: two comments of one text in
+    # the same second). After the post the comments are read again: when the bot has the same text with a lower id,
+    # the one just posted goes, so the oldest stays, whatever the order of the runs. last: only the comment of the bot
+    # right before this one counts, since that note may be said again after another. A delete refused is logged.
+    if not isinstance(mine, dict) or mine.get("id") is None:
+        return
+    try:
+        older = sorted((c for c in comments(number) if c.get("id") is not None and c["id"] < mine["id"]),
+                       key=lambda c: c["id"])
+        if any(c.get("body") == body for c in (older[-1:] if last else older)):
+            api("DELETE", f"/repos/{ORG}/{REGISTRY}/issues/comments/{mine['id']}")
+    except Exception as error:
+        print(f"warning: a second copy of an answer stays on issue {number}: {failure(error)}", file=sys.stderr)
 
 
 def registered_by(name):
