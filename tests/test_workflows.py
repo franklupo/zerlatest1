@@ -1,0 +1,117 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Corsinvest Srl
+#
+# The workflows and the commands of the bot: what request.yml passes, what scan runs and in which order, update run
+# twice together.
+import base64, os, shutil, subprocess
+
+from support import REPO, REGISTRY_PY, slow
+from support.bot import BotTest, load
+from support.gitkit import ID, ZERLA_TOML, posix, run, scratch, sh
+
+WORKFLOWS = os.path.join(REPO, ".github", "workflows")
+
+
+def workflow(name):
+    with open(os.path.join(WORKFLOWS, name + ".yml"), encoding="utf-8") as f:
+        return f.read()
+
+
+class Workflows(BotTest):
+    def test_request_passes_only_the_number(self):
+        wf = workflow("request")
+        for key in ("ISSUE_BODY", "ISSUE_TITLE", "ISSUE_USER"):
+            self.assertNotIn(key, wf)
+
+    def test_reopened_runs_the_request(self):
+        wf = workflow("request")
+        self.assertIn("types: [opened, reopened]", wf)
+        self.assertIn("ISSUE_ACTION: ${{ github.event.action }}", wf)
+
+    def test_the_token_goes_by_the_environment(self):
+        for name in ("request", "scan", "stats", "update"):
+            with self.subTest(name):
+                text = workflow(name)
+                self.assertNotIn("REGISTRY_TOKEN}@", text)
+                self.assertIn("GIT_CONFIG_VALUE_0", text)
+                self.assertIn("printf", text)
+
+    def test_the_workflow_computes_the_header_of_the_bot(self):
+        bash = shutil.which("bash")
+        if not bash:
+            self.skipTest("no bash")
+        token = "SECRET-TOKEN-5"
+        snippet = subprocess.run([bash, "-c", "printf 'x-access-token:%s' \"$T\" | base64 -w0"],
+                                 env={**os.environ, "T": token}, capture_output=True, text=True, timeout=60).stdout
+        header = "Authorization: Basic " + base64.b64encode(f"x-access-token:{token}".encode()).decode()
+        self.assertEqual("Authorization: Basic " + snippet, header)
+
+    def test_the_round_reconciles_at_its_start_and_at_its_end(self):
+        with open(REGISTRY_PY, encoding="utf-8") as f:
+            src = f.read()
+        main = src[src.index('    elif command == "scan":'):src.index('    elif command == "stats":')]
+        self.assertLess(main.index("close_published()"), main.index("scan("))
+        self.assertLess(main.index("scan("), main.index("close_published(published"))
+
+    def test_how_it_works_says_what_forgejo_does(self):
+        with open(os.path.join(REPO, "docs", "how-it-works.md"), encoding="utf-8") as f:
+            doc = f.read()
+        self.assertIn("does not queue", doc)
+        self.assertIn("cancel", doc)
+
+
+class Update(BotTest):
+    # update.yml run twice together: the pull request the other run opened ends this one well (v0.3.8).
+    def setUp(self):
+        super().setUp()
+        self.source = scratch("zsrc-")
+        run(["git", "init", "-q", "-b", "main", self.source], self.source)
+        self.write("CHANGELOG.md", "# Changelog\n\n## v0.0.1\n\n- one\n")
+        self.write("zerla.toml", ZERLA_TOML)
+        run(["git", "add", "."], self.source)
+        run(["git", *ID, "commit", "-q", "-m", "one"], self.source)
+        run(["git", "tag", "v0.0.1"], self.source)
+        self.write("CHANGELOG.md", "# Changelog\n\n## v0.0.2\n\n- two\n\n## v0.0.1\n\n- one\n")
+        run(["git", *ID, "commit", "-q", "-am", "two"], self.source)
+        run(["git", "tag", "v0.0.2"], self.source)
+        self.origin = posix(os.path.join(scratch("zorigin-"), "origin.git"))
+        run(["git", "clone", "-q", "--bare", self.source, self.origin], self.source)
+        run(["git", "--git-dir", self.origin, "update-ref", "refs/heads/main", "v0.0.1"], self.source)
+        self.route_registry(self.origin)
+        self.work = os.path.join(scratch("zwork-"), "work")
+        run(["git", "clone", "-q", "-b", "main", self.origin, self.work], self.source)
+
+    def write(self, name, text):
+        with open(os.path.join(self.source, name), "w", newline="\n") as f:
+            f.write(text)
+
+    @slow
+    def test_two_runs_together(self):
+        r = load(self.work)
+        r.CONFIG["update"] = {"from": self.source}
+        pulls = []
+
+        def api(method, path, body=None, **k):
+            if path.startswith("/repos/acme/reg/pulls?"):
+                return list(pulls)
+            if path == "/repos/acme/reg/pulls" and method == "POST":
+                pulls.append({"head": {"ref": body["head"]}})  # the other run opened it first
+                raise r.HostError("POST /repos/acme/reg/pulls: 409 pull request already exists", 409)
+            raise AssertionError((method, path))
+        r.api = api
+        r.update()
+        self.assertEqual(pulls, [{"head": {"ref": "zerla-v0.0.2"}}], "the pull request of the other run")
+        self.assertNotEqual(sh("git", "--git-dir", self.origin, "rev-parse", "--verify", "-q", "refs/heads/zerla-v0.0.2",
+                               cwd=self.work), "", "the branch is pushed")
+        r2 = load(self.work)
+        sh("git", "checkout", "-q", "main", cwd=self.work)
+        sh("git", "branch", "-q", "-D", "zerla-v0.0.2", cwd=self.work)
+        r2.CONFIG["update"] = {"from": self.source}
+
+        def api_other(method, path, body=None, **k):
+            if path.startswith("/repos/acme/reg/pulls?"):
+                return []
+            raise r2.HostError("POST /repos/acme/reg/pulls: 422 bad base", 422)
+        r2.api = api_other
+        with self.assertRaises(r2.HostError):
+            r2.update()
