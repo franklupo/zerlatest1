@@ -35,6 +35,12 @@ elif FORGE_HOST.endswith(".ghe.com"):
     API, UPLOADS = f"https://api.{FORGE_HOST}", f"https://uploads.{FORGE_HOST}"
 else:
     API, UPLOADS = FORGE + "/api/v3", FORGE + "/api/uploads"
+# Where the zips go, `store` of [archives]: "archives", the repositories <name>-archive-NNN next to the registry (the
+# default on Forgejo and Gitea: a token that may write to them, ZERLA_BOT_TOKEN), or "registry", the releases of this
+# repository itself (the default on GitHub: the token of the workflow writes there, no other repository is made).
+STORE = CONFIG.get("archives", {}).get("store") or ("registry" if GITHUB else "archives")
+if STORE not in ("archives", "registry"):
+    raise SystemExit(f"zerla.toml: `store` of [archives] is \"archives\" or \"registry\", not {STORE!r}")
 # The archives: <name>-archive-001, 002, ...; their limits in zerla.toml, the closed ones in archives.toml. A package
 # keeps the archive of its first version, until its release has RELEASE_FILES versions or the archive closes.
 ARCHIVE_PREFIX = CONFIG["registry"]["name"] + "-archive-"
@@ -1066,6 +1072,9 @@ ARCHIVE_INFO = {}
 
 
 def archives():
+    # The repositories that hold zips: with store = "registry", the registry alone.
+    if STORE == "registry":
+        return [REGISTRY]
     found = []
     for r in api_list(owner_repos()):
         if re.fullmatch(ARCHIVE_PREFIX + r"\d{3}", r["name"]):
@@ -1105,7 +1114,7 @@ def releases(archive):
 def settings():
     # The limits from zerla.toml: max_packages (then a new package goes to a new archive), max_size_mb (then the
     # archive closes); the state from archives.toml: closed (by the bot for max_size_mb or by a maintainer).
-    limits = CONFIG["archives"]
+    limits = CONFIG.get("archives", {})
     return {"max_packages": limits.get("max_packages", 10000), "max_size_mb": limits.get("max_size_mb", 51200),
             "closed": read_toml(os.path.join(ROOT, "archives.toml")).get("closed", [])}
 
@@ -1224,6 +1233,8 @@ def current_archive(more=0, first=True):
     # Past AHEAD of the open one, the next is made before it is needed. When the host refuses to make it (401, 403,
     # no permission to create repositories), the issue for the maintainers says which, and a package that needs it
     # waits (ArchiveWait). first: the first archive is made only for a package, not by the round.
+    if STORE == "registry":
+        return REGISTRY  # one repository, never full nor closed: no next one, no issue for the maintainers
     line = archive_line()
     if not line["names"] and not first:
         return None
@@ -1299,6 +1310,9 @@ def made_meanwhile(name):
 
 def check_archives():
     # The round: the next archive made ahead, or asked of the maintainers, and their issue closed once it exists.
+    # With store = "registry" there is no archive to make.
+    if STORE == "registry":
+        return
     try:
         current_archive(first=False)
     except ArchiveWait:
@@ -1471,10 +1485,16 @@ def upload(name, version, package):
                 return archive, f"{FORGE}/{ORG}/{archive}/releases/download/{tag}/{asset_name}", kept
             raise Refused(f"{name} {version} is already in the archive with other files: an archive is never written twice")
     archive = package.get("archive")
-    if not archive or archive in closed() or full(archive, len(data)):
+    if STORE == "registry":
+        archive = REGISTRY
+    elif not archive or archive in closed() or full(archive, len(data)):
         archive = current_archive(len(data))  # a new package, or its archive is closed or full: the last archive
     release = release_of(archive, name)
     if release and len(release.get("assets") or []) >= RELEASE_FILES:
+        if STORE == "registry":
+            # GitHub keeps at most 1000 assets in a release, and the registry has no next archive.
+            raise RuntimeError(f"the release of {name} in {REGISTRY} holds {RELEASE_FILES} zips, the most a release "
+                               f"takes: a maintainer moves the registry to store = \"archives\"")
         archive = current_archive(len(data))  # the release of the package is full: the same release in the last archive
         release = release_of(archive, name)
     # An empty release in the archive chosen is taken; one in any other archive goes, so a package has its releases
@@ -2416,6 +2436,8 @@ def downloads():
     counts = {}
     release_list = [r for archive in archives() for r in releases(archive)]
     for release in release_list:
+        if STORE == "registry" and not zerla_release(release):
+            continue  # a release of the registry that is not a package
         for asset in release.get("assets") or []:
             counts[(release["name"], asset["name"][:-4])] = asset["download_count"]
     return counts
