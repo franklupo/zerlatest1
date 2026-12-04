@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Corsinvest Srl
+#
+# The tests of the bot (tests/README.md), on every push and pull request of Zerla. A registry receives this file
+# through update.yml with the other workflows: there it does nothing, since a registry has a zerla.toml.
+on:
+  push:
+  pull_request:
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: The tests
+        env:
+          FORGE_URL: ${{ github.server_url }}
+          REPOSITORY: ${{ github.repository }}
+          TOKEN: ${{ github.token }}
+        run: |
+          # The token goes to git through the environment, never in a command line nor in the address of origin:
+          # printf is a builtin of bash, so no process shows it.
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.${FORGE_URL}/.extraHeader" GIT_TERMINAL_PROMPT=0
+          export GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git init -q zerla
+          cd zerla
+          git fetch -q --depth 1 "${FORGE_URL}/${REPOSITORY}.git" "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+          [ ! -f zerla.toml ] || { echo "zerla.toml: a registry, not Zerla: no tests here"; exit 0; }
+          unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+          python3 --version
+          python3 -m unittest discover tests

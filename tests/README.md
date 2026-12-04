@@ -16,6 +16,11 @@ A file runs through `discover`, not as `python -m unittest tests.test_x`: the te
 `tests/`. Python 3.11 or newer and git on the `PATH`. Every folder a test makes goes under one temporary folder,
 removed at the end; set `TEMP` (Windows) or `TMPDIR` to choose where.
 
+`.github/workflows/tests.yml` runs every test on each push and pull request of Zerla, on `ubuntu-latest` with
+`python3` and git only: the repository fetched with plain git, then `python3 -m unittest discover tests`. In a
+registry (it has a `zerla.toml`, and takes the workflows of Zerla through `update.yml`) it ends at once and does
+nothing.
+
 ## The environment
 
 | Variable | What |
