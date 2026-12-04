@@ -1,0 +1,14 @@
+# The registry zerlatest1 on GitHub: a test of Zerla.
+
+[registry]
+name = "zerlatest1"                                  # the archives, when used, are zerlatest1-archive-001, 002, ...
+pages = "https://franklupo.github.io/zerlatest1"
+maintainers = ["franklupo"]
+
+[archives]
+store = "archives"                                   # the zips in zerlatest1-archive-NNN, with ZERLA_BOT_TOKEN
+
+[site]
+title = "Zerla test 1"
+tagline = "a test registry on GitHub"
+owner = { name = "Corsinvest", url = "https://www.corsinvest.it" }
