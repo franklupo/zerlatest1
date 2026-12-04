@@ -3,6 +3,21 @@
 
 # Changelog
 
+## v0.3.5
+
+- A `register` of a name that exists is refused, `already registered`, whoever asks, its owner too: a register never binds a name to another folder or repository. To move a package, its owner opens an issue for the maintainers; a maintainer who changes `directory` or `repository` by hand removes `[refused]` and `[failed]` of its `versions.toml` in the same commit (docs/publish.md, "Move a package").
+- One folder of one repository is one package: a `register` of a folder that is already a name is refused, `this folder is already the package <name>`. Two registers opened together are checked again after the rebase, for the same name, a name that starts the other, and the same folder.
+- Two runs that upload the same version together keep one asset: the assets are listed again after the upload, and the newer one is deleted; with other files, the newer run fails and the next read compares the files.
+- Right before an answer the bot reads the issue again: closed meanwhile by another run, it says nothing, and the same text is never said twice on one issue. A version published closes the open requests of its package, but never a `register` the bot refused (the name of another account, a name taken). An error of the host while it closes another issue is written in the log: it no longer fails the request nor answers on it.
+- A `register` answers `registered <name>: <repository> <directory>`, then what happened to its tags. A refusal of `maola.toml` lists every problem, not the first only. A request whose registered folder is no longer on the default branch says so: the tags of another folder are not read.
+- A request that ends with refusals only ends well: a job fails only when the bot or the host failed.
+- `pages` is pushed only over the commit the run read: a run that loses the race stops quietly when `pages` is written from a `main` that holds its own, else tries again, 3 times. A read of the API is asked once more after a timeout or a 5xx; a timeout while the site is written leaves it to the next request or round.
+- On Forgejo and Gitea, a push to `main` in the minute after `:00` or `:30` moves the scheduled round to the next half hour: the commits of the bot are pushes. docs/how-it-works.md says why, and what catches up.
+- `readme/` on `pages` keeps only the READMEs of registered packages with a version.
+- `used_by` lists the packages whose latest version depends on the package: the highest stable version not yanked, else the highest not yanked. An older version of them does not count.
+- The owner of a package is the owner of its repository: on the page, in the `package.toml` of a new register, and, for a package registered before, written by the next round in one commit per package.
+- A name registered with no version yet has `index/<name>.json`, with no versions, and a page that says it is registered with no version yet; it stays out of the search (`registered` of `search.json` lists it).
+
 ## v0.3.4
 
 - A failure counts a try only when the repository of the author cannot be read at a tag (the fetch, the tag, its files): 3 at the same commit and the tag is refused. A failure of the host or of the registry (the API, an upload, a full archive, a write) is never a refusal: it stays failed, and every round tries it again. A write that fails after the upload is a failure of that tag, not "nothing new".
