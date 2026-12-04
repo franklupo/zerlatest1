@@ -523,16 +523,39 @@ def strings(where, value):
         expect(where, item, str, "a list of strings")
 
 
-def table_of_tables(manifest, section, keys):
-    # A section of named tables ([tools], [c-dependencies]): each one a table, the keys the bot copies strings.
+class Problems(list):
+    # Every refusal of a manifest, not the first only: one answer lists them all, so a fix is not followed by
+    # another refusal of the same tag. check(fn, ...) runs one check and keeps its refusal; it says whether it passed.
+    def check(self, fn, *args):
+        try:
+            fn(*args)
+            return True
+        except Refused as reason:
+            self.append(reason)
+            return False
+
+    def refusal(self):
+        # One refusal with every reason. It waits for a dependency only when every reason does: the dependency
+        # alone published, the tag passes.
+        if not self:
+            return None
+        waits = [p.waits_for for p in self]
+        return Refused("; ".join(str(p) for p in self), waits_for=waits[0] if all(waits) else "")
+
+
+def table_of_tables(problems, manifest, section, keys):
+    # A section of named tables ([tools], [c-dependencies]): each one a table, the keys the bot copies strings. The
+    # entries that are tables, for the checks after this one.
     found = manifest.get(section, {})
-    expect(section, found, dict, "a table")
+    if not problems.check(expect, section, found, dict, "a table"):
+        return {}
+    good = {}
     for entry, value in found.items():
-        expect(f"{section}.{entry}", value, dict, "a table")
-        for key in keys:
-            if key in value:
-                expect(f"{section}.{entry}.{key}", value[key], str, "a string")
-    return found
+        if problems.check(expect, f"{section}.{entry}", value, dict, "a table"):
+            if all([problems.check(expect, f"{section}.{entry}.{key}", value[key], str, "a string")
+                    for key in keys if key in value]):
+                good[entry] = value
+    return good
 
 
 PACKAGE_STRINGS = ("name", "version", "maola_version", "description", "license", "homepage", "documentation", "issues")
@@ -550,106 +573,130 @@ LOCAL_NAME = re.compile(r"local(/[a-z0-9_]+)+")
 
 
 def at_most(where, text, most):
-    if len(text) > most:
+    if isinstance(text, str) and len(text) > most:
         raise Refused(f"`{where}` in maola.toml is over {most} characters")
 
 
-def check_lengths(package):
+def check_lengths(problems, package):
+    # Only the values of the right type: a value of another type is refused already, with its field.
     for key, most in LONGEST.items():
-        at_most(f"package.{key}", package.get(key, ""), most)
+        problems.check(at_most, f"package.{key}", package.get(key, ""), most)
     keywords = package.get("keywords", [])
-    if len(keywords) > MAX_KEYWORDS:
-        raise Refused(f"`package.keywords` in maola.toml has {len(keywords)} keywords, the most is {MAX_KEYWORDS}")
-    for keyword in keywords:
-        at_most("package.keywords", keyword, KEYWORD_LONGEST)
+    if isinstance(keywords, list):
+        if len(keywords) > MAX_KEYWORDS:
+            problems.append(Refused(f"`package.keywords` in maola.toml has {len(keywords)} keywords, the most is "
+                                    f"{MAX_KEYWORDS}"))
+        if any(isinstance(k, str) and len(k) > KEYWORD_LONGEST for k in keywords):
+            problems.check(at_most, "package.keywords", max((k for k in keywords if isinstance(k, str)), key=len),
+                           KEYWORD_LONGEST)
     authors = package.get("authors", [])
-    if len(authors) > MAX_AUTHORS:
-        raise Refused(f"`package.authors` in maola.toml has {len(authors)} authors, the most is {MAX_AUTHORS}")
-    for author in authors:
-        at_most("package.authors", author.get("name", "") if isinstance(author, dict) else author, AUTHOR_LONGEST)
-    at_most("package.company.name", package.get("company", {}).get("name", ""), AUTHOR_LONGEST)
-    at_most("package.company.url", package.get("company", {}).get("url", ""), LONGEST["homepage"])
+    if isinstance(authors, list):
+        if len(authors) > MAX_AUTHORS:
+            problems.append(Refused(f"`package.authors` in maola.toml has {len(authors)} authors, the most is "
+                                    f"{MAX_AUTHORS}"))
+        names = [a.get("name", "") if isinstance(a, dict) else a for a in authors]
+        if any(isinstance(n, str) and len(n) > AUTHOR_LONGEST for n in names):
+            problems.check(at_most, "package.authors", max((n for n in names if isinstance(n, str)), key=len),
+                           AUTHOR_LONGEST)
+    company = package.get("company", {})
+    if isinstance(company, dict):
+        problems.check(at_most, "package.company.name", company.get("name", ""), AUTHOR_LONGEST)
+        problems.check(at_most, "package.company.url", company.get("url", ""), LONGEST["homepage"])
 
 
-def check_names(manifest):
+def check_names(problems, sections, c_libraries):
     # The keys of the dependencies go to the index as "<name> <version>": a name of a package (a dev-dependency may
     # be a local/ one), a C library of plain letters, and no version with a space.
-    for section in ("dependencies", "dev-dependencies"):
-        for dep, value in manifest.get(section, {}).items():
+    for section, entries in sections.items():
+        for dep, value in entries.items():
             if not valid_name(dep) and not (section == "dev-dependencies" and LOCAL_NAME.fullmatch(dep)):
-                raise Refused(f"`{dep}` in [{section}] is not a name of a package")
+                problems.append(Refused(f"`{dep}` in [{section}] is not a name of a package"))
             version = value if isinstance(value, str) else value.get("version", "")
             if re.search(r"\s", version):
-                raise Refused(f"the version of `{dep}` in [{section}] has a space")
-    for lib, value in manifest.get("c-dependencies", {}).items():
+                problems.append(Refused(f"the version of `{dep}` in [{section}] has a space"))
+    for lib, value in c_libraries.items():
         if not C_NAME.fullmatch(lib):
-            raise Refused(f"`{lib}` in [c-dependencies] is not a name of a C library: A-Z, a-z, 0-9, _, ., + and -")
+            problems.append(Refused(f"`{lib}` in [c-dependencies] is not a name of a C library: A-Z, a-z, 0-9, _, ., + "
+                                    f"and -"))
         if re.search(r"\s", value.get("version", "")):
-            raise Refused(f"the version of `{lib}` in [c-dependencies] has a space")
+            problems.append(Refused(f"the version of `{lib}` in [c-dependencies] has a space"))
 
 
 def check_manifest(manifest):
     # Every value the bot copies to versions.toml and the page has the shape it expects, or the version is refused
-    # with the field: nothing is written from a value of another type.
+    # with the field: nothing is written from a value of another type. Every field is checked, and the refusal lists
+    # them all. Returns the problems and the sections of dependencies whose entries have the right shape.
+    problems = Problems()
     if "package" not in manifest:
         raise Refused("maola.toml has no [package] section")
     package = manifest["package"]
     expect("package", package, dict, "a table")
     for key in PACKAGE_STRINGS:
         if key in package:
-            expect(f"package.{key}", package[key], str, "a string")
+            problems.check(expect, f"package.{key}", package[key], str, "a string")
     if "publish" in package:
-        expect("package.publish", package["publish"], bool, "true or false")
-    strings("package.keywords", package.get("keywords", []))
-    expect("package.authors", package.get("authors", []), list, "a list")
-    for author in package.get("authors", []):
-        expect("package.authors", author, (str, dict), "a list of names or tables")
-        if isinstance(author, dict) and "name" in author:
-            expect("package.authors.name", author["name"], str, "a string")
-    if "company" in package:
-        expect("package.company", package["company"], dict, "a table")
+        problems.check(expect, "package.publish", package["publish"], bool, "true or false")
+    problems.check(strings, "package.keywords", package.get("keywords", []))
+    if problems.check(expect, "package.authors", package.get("authors", []), list, "a list"):
+        for author in package.get("authors", []):
+            if problems.check(expect, "package.authors", author, (str, dict), "a list of names or tables"):
+                if isinstance(author, dict) and "name" in author:
+                    problems.check(expect, "package.authors.name", author["name"], str, "a string")
+    if "company" in package and problems.check(expect, "package.company", package["company"], dict, "a table"):
         for key in ("name", "url"):
             if key in package["company"]:
-                expect(f"package.company.{key}", package["company"][key], str, "a string")
+                problems.check(expect, f"package.company.{key}", package["company"][key], str, "a string")
+    sections = {}
     for section in ("dependencies", "dev-dependencies"):
-        expect(section, manifest.get(section, {}), dict, "a table")
+        sections[section] = {}
+        if not problems.check(expect, section, manifest.get(section, {}), dict, "a table"):
+            continue
         for dep, value in manifest.get(section, {}).items():
-            expect(f"{section}.{dep}", value, (str, dict), "a version or a table")
-            for key in ("version", "path", "url") if isinstance(value, dict) else ():
-                if key in value:
-                    expect(f"{section}.{dep}.{key}", value[key], str, "a string")
-    table_of_tables(manifest, "c-dependencies", ("version", "license"))
-    expect("build", manifest.get("build", {}), dict, "a table")
-    strings("build.targets", manifest.get("build", {}).get("targets", []))
-    table_of_tables(manifest, "dev-tools", ("package",))
-    for command in table_of_tables(manifest, "tools", ("package", "type")):
+            if not problems.check(expect, f"{section}.{dep}", value, (str, dict), "a version or a table"):
+                continue
+            if all([problems.check(expect, f"{section}.{dep}.{key}", value[key], str, "a string")
+                    for key in (("version", "path", "url") if isinstance(value, dict) else ()) if key in value]):
+                sections[section][dep] = value
+    c_libraries = table_of_tables(problems, manifest, "c-dependencies", ("version", "license"))
+    if problems.check(expect, "build", manifest.get("build", {}), dict, "a table"):
+        problems.check(strings, "build.targets", manifest.get("build", {}).get("targets", []))
+    table_of_tables(problems, manifest, "dev-tools", ("package",))
+    for command in table_of_tables(problems, manifest, "tools", ("package", "type")):
         if not COMMAND.fullmatch(command):
-            raise Refused(f"the command `{command}` of [tools] has other characters than a-z, 0-9 and -")
-    check_lengths(package)
-    check_names(manifest)
+            problems.append(Refused(f"the command `{command}` of [tools] has other characters than a-z, 0-9 and -"))
+    check_lengths(problems, package)
+    check_names(problems, sections, c_libraries)
+    return problems, sections
 
 
 def check(name, version, manifest, data):
-    check_manifest(manifest)
+    problems, sections = check_manifest(manifest)
     package = manifest["package"]
     if "name" not in package:
-        raise Refused("maola.toml has no `name` in [package]")
-    if package["name"] != name:
-        raise Refused(f"maola.toml names `{package['name']}`, the registry has `{name}`")
+        problems.append(Refused("maola.toml has no `name` in [package]"))
+    elif package["name"] != name:
+        problems.append(Refused(f"maola.toml names `{package['name']}`, the registry has `{name}`"))
     if package.get("version") != version:
-        raise Refused(f"the tag says {version}, maola.toml says {package.get('version', 'nothing')}")
+        problems.append(Refused(f"the tag says {version}, maola.toml says {package.get('version', 'nothing')}"))
     if package.get("publish") is False:
-        raise Refused(f"{name} says publish = false")
+        problems.append(Refused(f"{name} says publish = false"))
     if "patch" in manifest:
-        raise Refused("a package with [patch] is not published")
-    for dep, value in manifest.get("dependencies", {}).items():
+        problems.append(Refused("a package with [patch] is not published"))
+    for dep, value in sections["dependencies"].items():
+        if not valid_name(dep):
+            continue  # not a name of a package: check_names said so
         # A path inside the same repository is for the local build: the registry reads only its version.
         if isinstance(value, dict) and ("url" in value or ("path" in value and "version" not in value)):
-            raise Refused(f"{dep} comes from a path without a version: a published package depends only on the registry")
-        check_dependency(version, dep, value if isinstance(value, str) else value.get("version", ""))
+            problems.append(Refused(f"{dep} comes from a path without a version: a published package depends only on "
+                                    f"the registry"))
+            continue
+        problems.check(check_dependency, version, dep, value if isinstance(value, str) else value.get("version", ""))
     if len(data) > MAX_ARCHIVE:
-        raise Refused(f"the archive of {name} is {size_text(len(data), MAX_ARCHIVE)}")
+        problems.append(Refused(f"the archive of {name} is {size_text(len(data), MAX_ARCHIVE)}"))
     # maola check on the 9 targets would run here: the test has no maola in the job.
+    refusal = problems.refusal()
+    if refusal:
+        raise refusal
 
 
 def archives():
@@ -937,6 +984,10 @@ def scan_package(name, request, result):
     except Exception as error:
         fail(result, f"{name}: the tags cannot be read: {failure(error)}")
         return
+    if request:
+        gone = folder_gone(package, directory)
+        if gone:
+            result["notes"].append(gone)
     try:
         versions, refusals, failures = versions_state(name)
     except Exception as error:
@@ -965,6 +1016,28 @@ def scan_package(name, request, result):
         result["notes"].append(f"{len(waiting) - MAX_NEW_TAGS} more tags of {name} wait for the next round of the tags: "
                                f"a round reads at most {MAX_NEW_TAGS} new tags of a package")
     commit_package(name, result, mark)
+
+
+def folder_gone(package, directory):
+    # On a request: the folder of the package is not on the default branch of its repository any more (renamed or
+    # moved). Its tags are read as before, the tags of another folder never are: the answer says so, else a request
+    # after a rename would say only "nothing new". None when the folder is there, or the host cannot say.
+    if not directory or "repository_id" not in package:
+        return None
+    try:
+        found = api("GET", f"/repositories/{package['repository_id']}")
+        if not found:
+            return None
+        owner, repo = found["full_name"].split("/")
+        branch_name = found.get("default_branch", "")
+        inside = api("GET", f"/repos/{urllib.parse.quote(owner)}/{urllib.parse.quote(repo)}/contents/"
+                            f"{url_path(directory)}?ref={urllib.parse.quote(branch_name, safe='')}")
+    except Exception:
+        return None
+    if isinstance(inside, list):
+        return None
+    return (f"the folder {directory} is not in {FORGE}/{found['full_name']} on its branch {branch_name} any more: "
+            f"tags of another folder are not read; ask the maintainers to move the package")
 
 
 def commit_package(name, result, mark):
@@ -1078,9 +1151,13 @@ def version_entry(tag, commit, files_hash, url, kept, date, manifest, files):
     }
 
 
+# The longest reason kept and said: a refusal lists every problem of a manifest.
+REASON_LONGEST = 1500
+
+
 def refuse(name, tag, version, seen, reason, result, waits_for=""):
     versions, refusals, failures = versions_state(name)
-    reason = cut(reason, 300)
+    reason = cut(reason, REASON_LONGEST)
     before = refusals.get(tag, {})
     if before.get("commit") == seen and before.get("reason") == reason and tag not in failures:
         return  # the same refusal, on main and said before: a request with nothing new lists it once
@@ -1126,19 +1203,35 @@ def standing_refusals(name):
 def close_published(published, skip=None):
     # The other open requests of a package (register or version) end when one of its versions is published, also by
     # the round of the tags after a refusal: one comment says what was published. The request of this run (skip)
-    # already has its answer.
+    # already has its answer. A register the bot refused (the name of another account, a name taken) is not the
+    # request of the owner: it stays as it is. An error of the host on another issue is logged, and the run goes on:
+    # it never fails the request of this run, nor answers on it.
     by_name = {}
     for line in published:
         by_name.setdefault(line.rsplit(" ", 1)[0], []).append(line)
-    for item in open_requests() if by_name else []:
+    try:
+        items = open_requests() if by_name else []
+    except Exception as error:
+        print(f"warning: the open requests cannot be read, none is closed: {failure(error)}", file=sys.stderr)
+        return
+    for item in items:
         words = item["title"].split()
-        if words[1] in by_name and str(item["number"]) != str(skip):
+        if words[1] not in by_name or str(item["number"]) == str(skip):
+            continue
+        try:
             # Another run may have said it here already: the run of this very request, for the same version.
-            said = {line for c in api("GET", f"/repos/{ORG}/{REGISTRY}/issues/{item['number']}/comments") or []
-                    for line in (c.get("body") or "").splitlines()}
+            said = {line for c in comments(item["number"]) for line in (c.get("body") or "").splitlines()}
+            if words[0] == "register" and any(line.startswith("error:") for line in said):
+                continue
             lines = [f"published {line}" for line in by_name[words[1]] if f"published {line}" not in said]
             if lines:
                 comment(item["number"], "\n".join(lines), close=True)
+        except Exception as error:
+            print(f"warning: issue {item['number']} is not closed: {failure(error)}", file=sys.stderr)
+
+
+def comments(number):
+    return api("GET", f"/repos/{ORG}/{REGISTRY}/issues/{number}/comments") or []
 
 
 def open_requests(user=None):
@@ -1750,9 +1843,18 @@ def fenced(text):
 
 
 def comment(number, text, close):
-    api("POST", f"/repos/{ORG}/{REGISTRY}/issues/{number}/comments", {"body": fenced(text)})
+    # The state of the issue is read again right before the answer: a run of another request may have closed it
+    # meanwhile (it published the same version), and then this run says nothing. The same text is never said twice.
+    found = api("GET", f"/repos/{ORG}/{REGISTRY}/issues/{number}")
+    if found and found.get("state") == "closed":
+        print(f"issue {number} was closed by another run: nothing to say")
+        return False
+    body = fenced(text)
+    if not any(c.get("body") == body for c in comments(number)):
+        api("POST", f"/repos/{ORG}/{REGISTRY}/issues/{number}/comments", {"body": body})
     if close:
         api("PATCH", f"/repos/{ORG}/{REGISTRY}/issues/{number}", {"state": "closed"})
+    return True
 
 
 def register(name, official, fields, user):
@@ -1810,20 +1912,22 @@ def check_directory(directory, found):
         raise Refused(f"`{directory}` is not a folder of {FORGE}/{found['full_name']} on its branch {branch_name}")
 
 
-def answer(number, name, result):
+def answer(number, name, result, registered_as=None):
     # A request answers only what this run decided, and stays open only when it refused or failed something new:
     # a refusal from before, at the same commit and for the same reason, is listed once when nothing is new, and
-    # the request closes.
+    # the request closes. A register says first what it bound, then what happened to the tags.
     lines = ([f"published {p}" for p in result["published"]] + [f"refused {r}" for r in result["refused"]] +
              [f"failed {e}" for e in result["failed"]])
-    if result["published"] and not result["refused"] and not result["failed"]:
-        found = api("GET", f"/repos/{ORG}/{REGISTRY}/issues/{number}")
-        if found and found.get("state") == "closed":
-            return  # another run published the same versions and said so here: one answer is enough
+    head = []
+    if registered_as:
+        directory = registered_as.get("directory", "")
+        head = [f"registered {name}: {registered_as['repository']}" + (f" {directory}" if directory else "")]
+        if not lines:
+            lines = [f"no new tag {directory + '/' if directory else ''}v<version> to read yet"]
     if not lines:
         standing = standing_refusals(name)
         lines = [f"{name}: nothing new"] + (["refused before, until the tag moves:"] + standing if standing else [])
-    comment(number, "\n".join(lines + result["notes"]), close=not result["refused"] and not result["failed"])
+    comment(number, "\n".join(head + lines + result["notes"]), close=not result["refused"] and not result["failed"])
 
 
 def issue():
@@ -1863,14 +1967,15 @@ def request(number):
         if not valid_name(name):
             raise Refused(f"`{name}` is not a name of the registry: a domain then its parts (`acme.example/db`), or "
                           f"an account of this host then its parts (`{HOST}/<account>/db`); the parts are a-z, 0-9 and _")
+        registered_as = None
         if title[0] == "register":
-            register(name, official, fields, user)
+            registered_as = register(name, official, fields, user)
         elif name not in registered():
             raise Refused(f"{name} is not registered: open `register {name}` first")
         result = scan(name)
         published = result["published"]
         commit_main(f"Versions of {name}: " + ", ".join(published) if published else f"Nothing new for {name}")
-        answer(number, name, result)
+        answer(number, name, result, registered_as)
         # The other open requests of the package, refused before, and of the packages that waited for it.
         close_published(published + result["others"], skip=number)
     except Refused as reason:

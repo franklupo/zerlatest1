@@ -83,7 +83,14 @@ A `version <name>` request, or the scan after a `register`, reads the new tags, 
 refused and failed tag of its package again. It answers only what changed: published, refused for the first time or
 for another reason, failed. With nothing new it says so, lists the refusals that stand, and closes. It stays open
 only when this run refused or failed something; a version published later, by a request or the round, closes it,
-and the bot says `published` once on each request.
+and the bot says `published` once on each request. A `register` the bot refused stays as it is: a version of that
+name is not its answer. Right before an answer the bot reads the issue again: closed by another run meanwhile, it
+says nothing; the same text is never said twice. An error of the host while it closes another issue is written in
+the log, and the request goes on.
+
+A `register` answers `registered <name>: <repository> <directory>`, then its tags. A refusal of `maola.toml` lists
+every problem. A request whose registered folder is no longer on the default branch says so: the tags of another
+folder are not read, a maintainer moves the package (docs/publish.md).
 
 The round reads a refused tag again only when it moves to another commit, or, refused because a dependency was not
 published yet, once that dependency is: `app 1.0.0` and `lib 1.0.0` tagged together, `app` read first, are both

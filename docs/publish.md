@@ -98,9 +98,21 @@ It answers on the issue, in one comment:
 - `failed <name> <version>: <reason>`: the bot or the host failed, not your package; the next round tries again;
 - `<name>: nothing new`, with the refusals that stand: the issue closes.
 
+A `register` answers first `registered <name>: <repository> <directory>`, then what happened to the tags, as a
+`version` request does: `no new tag <directory>/v<version> to read yet` when there is none.
+
+A refusal lists every problem of `maola.toml` at once (`; ` between them), not the first only. When the folder of
+the package is no longer on the default branch of the repository (renamed or moved), the answer says so: the bot
+reads only the tags of the registered folder, and the maintainers move the package (below).
+
 A request reads again every tag of the package refused or failed before, and says only what changed: a refusal with
 the same reason at the same commit is listed once, as standing. A user may have at most 5 open requests: one more
 is closed at once.
+
+A version published by another request, or by the round, closes your open `version` request with
+`published <name> <version>`, and your `register` too when the bot took it. A `register` the bot refused (a name of
+another account, a name taken) is never closed by a version of that name. A request closed meanwhile gets no answer
+of its own run, and the bot never says the same text twice on one issue.
 
 ## After a refusal
 
