@@ -3139,6 +3139,9 @@ def comment(number, text, close, fence=True, last=False, closed_ok=False):
     if found and found.get("state") == "closed" and not closed_ok:
         print(f"issue {number} was closed by another run: nothing to say")
         return False
+    # Every text of the author an answer quotes (a title, a field of the body, maola.toml, an error of the host) shows
+    # a control or invisible character as ?, as visible() does: only the newlines of the answer stay.
+    text = "\n".join(visible(line) for line in text.split("\n"))
     body = fenced(text) if fence else text
     said = comments(number)
     if not any(c.get("body") == body for c in (said[-1:] if last else said)):

@@ -181,7 +181,8 @@ pass in every field, since text needs them: the zero width non-joiner U+200C and
 Indic scripts and of the sequences of emoji. `description` alone may have more lines: a newline passes there (a
 `\r\n` is kept as `\n`), and in no other field. The refusal names the field and the character,
 `` `package.description` in maola.toml has a control or invisible character, U+202E ``, and is listed with the other
-problems of the manifest. Write the value without it.
+problems of the manifest. Write the value without it. No answer of the bot quotes such a character, whatever it
+quotes (the title, a field of the request, `maola.toml`): it shows `?` in its place.
 
 `license` is an SPDX expression: license ids joined by `AND` and `OR` (upper case), in parentheses, an id with `+`,
 an id `WITH` an exception, or `LicenseRef-<name>` for a license with no id. The bot knows the ids of a short copy of

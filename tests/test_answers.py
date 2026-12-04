@@ -44,6 +44,17 @@ class Said(BotTest):
         self.assertEqual(h.state(11), "open", "500 on one issue: the others go on")
         self.assertEqual((h.state(14), h.state(15)), ("open", "open"), "skip and other names untouched")
 
+    def test_quoted_text_never_carries_a_hidden_character(self):
+        # A name in the title with a zero width space was echoed in "not a name of the registry" (v0.3.12).
+        n = self.host.issue("version x.dev/a​/b‮")
+        self.r.request(str(n))
+        body = self.host.bodies(n)[0]
+        self.assertIn("`x.dev/a?/b?` is not a name of the registry", body)
+        self.assertFalse(any(c in body for c in "​‮"))
+        m = self.host.issue("register x.dev/a/b", "repository: http://x:3000/a/r⁦\ndirectory: p\u0007k")
+        self.r.comment(m, "error: `http://x:3000/a/r⁦` and `p\u0007k`\nsecond\tline", close=False)
+        self.assertEqual(self.host.bodies(m), [self.r.fenced("error: `http://x:3000/a/r?` and `p?k`\nsecond?line")])
+
     def test_the_answer_of_a_register(self):
         n = self.host.issue("register x/a/b")
         self.r.answer(n, "x/a/b", self.r.new_result(), {"repository": "http://x:3000/a/r", "directory": "pk"})
