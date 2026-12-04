@@ -1581,26 +1581,51 @@ def published_meanwhile(name, result, fetch=False):
             result["published"].append(f"{name} {version}")
 
 
-def published_since(name, before, result):
-    # A request with nothing new reads main again before it says so: the versions of its package published since this
-    # run started, by another run that read the same tags first, are its answer, `published`, never "nothing new".
-    if any(result[key] for key in ("published", "refused", "failed", "waiting", "unreadable")):
-        return
-    try:
-        git("fetch", "-q", "origin", "main")
-    except Exception:
-        return  # main cannot be read now: the answer says what this run knows
-    for version in sorted(set(main_versions(name)) - before, key=version_key):
-        result["published"].append(f"{name} {version}")
-
-
 def main_versions(name):
     # [versions] of the package on main, as the last fetch saw it: not the files of this run.
+    return state_at("origin/main", name)[0]
+
+
+def state_at(rev, name):
+    # [versions] and [refused] of the package at a commit of main, empty when the package has no versions.toml there.
     path = "/".join(["packages", *name.split("/"), "versions.toml"])
     try:
-        return tomllib.loads(git("show", f"origin/main:{path}")).get("versions", {})
+        found = tomllib.loads(git("show", f"{rev}:{path}"))
     except Exception:
-        return {}
+        return {}, {}
+    return found.get("versions", {}), found.get("refused", {})
+
+
+def main_before(since):
+    # The last commit of main older than the moment, "" when main has none. A commit of the same second counts as
+    # after it: a version published in the second the issue was opened is said, never lost.
+    try:
+        return git("rev-list", "-1", f"--before=@{int(since.timestamp()) - 1}", "origin/main")
+    except Exception:
+        return ""
+
+
+def owed(name, since, said, directory="", bases=None):
+    # What the state of main owes a request opened at `since`: the versions of its package published on main since
+    # then, and the tags refused since then, each as the line of an answer, without the lines the bot said on the
+    # issue already. From main, never from what one run saw: a run cancelled, or a run that read main after another
+    # published, changes nothing of it. bases: a cache of the commits of main before a moment, for the round.
+    bases = {} if bases is None else bases
+    key = int(since.timestamp())
+    if key not in bases:
+        bases[key] = main_before(since)
+    then_versions, then_refused = state_at(bases[key], name) if bases[key] else ({}, {})
+    now_versions, now_refused = state_at("origin/main", name)
+    published = [f"published {name} {v}" for v in sorted(set(now_versions) - set(then_versions), key=version_key)]
+    prefix = directory.strip("/") + "/v" if directory else "v"
+    refused = [f"refused {name} {tag[len(prefix):] if tag.startswith(prefix) else tag}: {entry.get('reason', '')}"
+               for tag, entry in sorted(now_refused.items()) if then_refused.get(tag) != entry]
+    return [l for l in published if l not in said], [l for l in refused if l not in said]
+
+
+def said_lines(number):
+    # Every line the bot wrote on the issue, before a reopen too: what it announced already.
+    return {line for c in comments(number, every=True) for line in (c.get("body") or "").splitlines()}
 
 
 def page_id(version):
@@ -1745,53 +1770,130 @@ def standing_refusals(name):
     return lines[:20] + ([f"and {len(lines) - 20} more"] if len(lines) > 20 else [])
 
 
-def close_published(published, skip=None, refused=()):
-    # The other open requests of a package (register or version) end when one of its versions is published, also by
-    # the round of the tags after a refusal: one comment says what was published. The request of this run (skip)
-    # already has its answer. A register closes only when the bot took it (its answer says `registered <name>:`): a
-    # register the bot refused, or one that lost the name to another register and has not answered yet, is not the
-    # request of the owner, and its own run answers it. A request with the label waiting (its repository could not be
-    # read, or no archive took the version) is closed by the round once it publishes or refuses a version of its package:
-    # refused, the lines of the refusals (the author fixes the tag, then reopens the request). An error of the host on
-    # another issue is logged, and the run goes on: it never fails the request of this run, nor answers on it.
+# A register whose commit is on main and that has no answer of the bot this long after it: its run was cancelled or
+# died between the commit and the answer, and the round answers it. A run still going answers well before this.
+REPAIR_AFTER = 15 * 60
+
+
+def close_published(published=(), skip=None, refused=(), names=None):
+    # The reconciliation of the answers with the state of main: every open request (of `names`, or of every package),
+    # and every closed request still labelled waiting, gets what main owes it (owed): the versions of its package
+    # published since it was opened, and, labelled waiting, the tags refused since then, minus what the bot said on it.
+    # published and refused: the lines of this run, said too. The request of this run (skip) has its own answer. A
+    # request ends once everything it asked is answered: published, or, waiting, refused (the author fixes the tag,
+    # then reopens the request). A register closes this way only when the bot took it (its answer says
+    # `registered <name>:`); a register whose `Register <name> (#<number>)` is on main for REPAIR_AFTER with no such
+    # answer lost its run (cancelled) and gets the answer of its run now. A closed request labelled waiting (closed by
+    # its author meanwhile) is told, stays closed, and loses the label. The round runs this at its start and at its end,
+    # so a round cancelled half way is repaired by the next. An error of the host on an issue is logged, and the run
+    # goes on: it never fails the request of this run, nor answers on it.
     by_name, refused_by_name = {}, {}
     for line in published:
         by_name.setdefault(line.rsplit(" ", 1)[0], []).append(f"published {line}")
     for line in refused:
         refused_by_name.setdefault(line.split(": ", 1)[0].rsplit(" ", 1)[0], []).append(f"refused {line}")
     try:
-        items = open_requests() if by_name or refused_by_name else []
+        subprocess.run(["git", "fetch", "-q", "origin", "main"], cwd=ROOT, capture_output=True, timeout=GIT_TIMEOUT)
+    except Exception:
+        pass  # main as this run holds it
+    try:
+        items = open_requests()
     except Exception as error:
-        print(f"warning: the open requests cannot be read, none is closed: {failure(error)}", file=sys.stderr)
+        print(f"warning: the open requests cannot be read, none is answered: {failure(error)}", file=sys.stderr)
         return
+    try:
+        seen = {str(i["number"]) for i in items}
+        items += [i for i in waiting_closed() if str(i["number"]) not in seen]
+    except Exception as error:
+        print(f"warning: the closed requests labelled waiting cannot be read: {failure(error)}", file=sys.stderr)
+    try:
+        packages = registered_packages()
+    except Exception:
+        packages = {}
+    bases = {}
     for item in items:
-        words = item["title"].split()
-        waiting = any(l.get("name") == WAITING_LABEL for l in item.get("labels") or [])
-        mine = by_name.get(words[1], []) + (refused_by_name.get(words[1], []) if waiting else [])
-        if not mine or str(item["number"]) == str(skip):
+        words = (item.get("title") or "").split()
+        if len(words) != 2 or str(item["number"]) == str(skip) or (names is not None and words[1] not in names):
             continue
         try:
-            # Another run may have said it here already: the run of this very request, for the same version.
-            said = {line for c in comments(item["number"]) for line in (c.get("body") or "").splitlines()}
-            if words[0].lower() == "register" and not any(line.startswith(f"registered {words[1]}:") for line in said):
-                continue
-            lines = [line for line in mine if line not in said]
-            if lines:
-                comment(item["number"], "\n".join(lines), close=True)
-            set_label(item["number"], WAITING_LABEL, False, item.get("labels") or [])
+            reconcile(item, words[0].lower(), words[1], packages.get(words[1]), by_name, refused_by_name, bases)
         except Exception as error:
-            print(f"warning: issue {item['number']} is not closed: {failure(error)}", file=sys.stderr)
+            print(f"warning: issue {item['number']} is not answered: {failure(error)}", file=sys.stderr)
 
 
-def comments(number):
+def reconcile(item, word, name, package, by_name, refused_by_name, bases):
+    number = item["number"]
+    labels = item.get("labels") or []
+    waiting = any(l.get("name") == WAITING_LABEL for l in labels)
+    said = said_lines(number)
+    head = []
+    if word == "register" and not any(line.startswith(f"registered {name}:") for line in said):
+        took = register_commit(name, number)
+        if took is None or time.time() - took < REPAIR_AFTER or not package:
+            return  # not taken by the bot, or its run is still to answer
+        directory = package.get("directory", "")
+        head = [f"registered {name}: {package['repository']}" + (f" {directory}" if directory else "")]
+    since = moment(item["created_at"]) if item.get("created_at") else STARTED
+    published, refused = owed(name, since, said, (package or {}).get("directory", ""), bases)
+    published += [l for l in by_name.get(name, []) if l not in said and l not in published]
+    refused += [l for l in refused_by_name.get(name, []) if l not in said and l not in refused]
+    if not head and not waiting:
+        refused = []  # a request not waiting: its refusals are the ones its own run said
+    lines = head + published + refused
+    if head and not published and not refused:
+        directory = package.get("directory", "")
+        lines.append(f"no new tag {directory + '/' if directory else ''}v<version> to read yet")
+    if not published and not refused and not head:
+        return
+    # A repaired register stays open with refusals, as its run would have left it; any other request ends here.
+    close = not (head and refused and not waiting)
+    if item.get("state") == "closed":
+        comment(number, "\n".join(lines), close=False, closed_ok=True)
+    else:
+        comment(number, "\n".join(lines), close=close)
+    if waiting:
+        set_label(number, WAITING_LABEL, False, labels)
+
+
+def register_commit(name, number):
+    # The time of the commit `Register <name> (#<number>)` on main, or None: the bot took the name for this request.
+    try:
+        lines = git("log", "origin/main", "-F", f"--grep=Register {name} (#{number})", "--format=%ct %s").splitlines()
+    except Exception:
+        return None
+    for line in lines:
+        when, _, subject = line.partition(" ")
+        if subject == f"Register {name} (#{number})":
+            return int(when)
+    return None
+
+
+def waiting_closed():
+    # The closed requests that still have the label waiting: closed by their author while they waited.
+    found, page = [], 1
+    while True:
+        batch = api("GET", f"/repos/{ORG}/{REGISTRY}/issues?state=closed&type=issues&labels="
+                           f"{urllib.parse.quote(WAITING_LABEL)}&limit=50&page={page}") or []
+        for item in batch:
+            words = (item.get("title") or "").split()
+            if (len(words) == 2 and words[0].lower() in ("register", "version")
+                    and any(l.get("name") == WAITING_LABEL for l in item.get("labels") or [])):
+                found.append({**item, "state": item.get("state") or "closed"})
+        if len(batch) < 50:
+            return found
+        page += 1
+
+
+def comments(number, every=False):
     # The comments the bot wrote on the issue: the only ones its answers and the closing of requests read, so a line
     # `published ...` written by anyone else is never taken for an answer. For the request of a run started by a
-    # reopen, only those after the reopen: the answer of before does not stop the answer of now.
+    # reopen, only those after the reopen: the answer of before does not stop the answer of now. every: all of them,
+    # before the reopen too (what the bot announced, owed).
     me = bot_login()
     found = [c for c in api("GET", f"/repos/{ORG}/{REGISTRY}/issues/{number}/comments") or []
              if (c.get("user") or {}).get("login") == me]
     since = REOPENED.get(str(number))
-    if since is None:
+    if since is None or every:
         return found
     return [c for c in found if not c.get("created_at") or moment(c["created_at"]) >= since]
 
@@ -2564,13 +2666,14 @@ def fenced(text):
     return f"{fence}text\n{text}\n{fence}"
 
 
-def comment(number, text, close, fence=True, last=False):
+def comment(number, text, close, fence=True, last=False, closed_ok=False):
     # The state of the issue is read again right before the answer: a run of another request may have closed it
     # meanwhile (it published the same version), and then this run says nothing. The same text is never said twice.
     # fence: False for a text of the bot alone, whose mentions must reach the maintainers. last: the text is not
-    # said when it is the last comment of the bot, so it may be said again after another.
+    # said when it is the last comment of the bot, so it may be said again after another. closed_ok: said on a closed
+    # issue too (a request closed by its author while it waited).
     found = api("GET", f"/repos/{ORG}/{REGISTRY}/issues/{number}")
-    if found and found.get("state") == "closed":
+    if found and found.get("state") == "closed" and not closed_ok:
         print(f"issue {number} was closed by another run: nothing to say")
         return False
     body = fenced(text) if fence else text
@@ -2743,7 +2846,6 @@ def request(number):
             raise Refused(f"`{name}` is not a name of the registry: a domain then its parts (`acme.example/db`), or "
                           f"an account of this host then its parts (`{HOST}/<account>/db`); the parts are a-z, 0-9 and _")
         registered_as = None
-        before = set(versions_of(name))  # main as the clone of this run holds it
         if word == "register" and registered_by(name) == f" by #{number}" and name in registered():
             pass  # the register that took the name, reopened: it reads the tags as a version request
         elif word == "register":
@@ -2755,11 +2857,19 @@ def request(number):
                     else f"Nothing new for {name}")
         # Another run may have published a version this one failed, after this run committed: its answer is published.
         published_meanwhile(name, result, fetch=True)
-        published_since(name, before, result)
-        published = result["published"]
+        # The versions it says published are the ones main owes it, not the ones this run saw: the versions of its
+        # package published on main since the issue was opened, by this run or any other, and not said on it yet.
+        try:
+            git("fetch", "-q", "origin", "main")
+        except Exception:
+            pass  # main as this run holds it
+        since = moment(found["created_at"]) if found.get("created_at") else STARTED
+        directory = (registered_as or registered_packages().get(name) or {}).get("directory", "")
+        result["published"] = [line[len("published "):] for line in owed(name, since, said_lines(number), directory)[0]]
         answer(number, name, result, registered_as)
-        # The other open requests of the package, refused before, and of the packages that waited for it.
-        close_published(published + result["others"], skip=number)
+        # The other open requests of the package, and of the packages that waited for it, get what main owes them.
+        others = {line.rsplit(" ", 1)[0] for line in result["others"]}
+        close_published(result["others"], skip=number, names={name} | others)
     except Refused as reason:
         # A refusal is an answer, not a failure of the bot: the job ends well, and only ERRORS fail it.
         comment(number, f"error: {reason}", close=False)
@@ -2801,11 +2911,14 @@ if __name__ == "__main__":
     if command == "issue":
         issue()
     elif command == "scan":
+        # First what a cancelled run or round left: a request not told what main holds for it.
+        close_published()
         result = scan(sys.argv[2] if len(sys.argv) > 2 else None)
         published = result["published"]
         print("\n".join(published + result["refused"] + result["unreadable"]))
         commit_main("Versions: " + ", ".join(published)) if published else None
         index()
+        # Again at the end: what this round published and refused.
         close_published(published, refused=result["refused"])
     elif command == "stats":
         stats()

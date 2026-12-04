@@ -120,7 +120,10 @@ older open requests of its author is closed at once. Close the ones you no longe
 request runs again.
 
 A version published by another request, or by the round, closes your open `version` request with
-`published <name> <version>`, and your `register` too when the bot took it. A `register` the bot refused (a name of
+`published <name> <version>`, and your `register` too when the bot took it. Your request is told every version of
+the package published since you opened it, whoever published it, once: a request closed by you while it had the
+label `waiting` is told too, and loses the label. A `register` whose run stopped before it answered is answered by
+the round, at most about 45 minutes later. A `register` the bot refused (a name of
 another account, a name taken) is never closed by a version of that name. Of two registers of one name opened
 together, the second gets `<name> is already registered by #<number of the first>`. A `register` that took its name,
 reopened, reads the tags as `version <name>` does. A request closed meanwhile gets no answer

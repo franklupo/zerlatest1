@@ -172,12 +172,11 @@ as they are when the run starts: an edit made before the run is what it reads, a
 environment of the job it would stop the job before the bot starts).
 
 A `version <name>` request, or the scan after a `register`, reads the new tags, the tags that moved, and every
-refused and failed tag of its package again. It answers only what changed: published, refused for the first time or
-for another reason, failed. With nothing new it reads `main` again first: the versions of its package published since
-the run started, by another run that read the same tags first, are its answer, `published`. Else it says nothing new,
-lists the refusals that stand, and closes. It stays open
-only when this run refused or failed something; a version published later, by a request or the round, closes it,
-and the bot says `published` once on each request. A `register` closes this way only when the bot took it (its
+refused and failed tag of its package again. It answers what changed: refused for the first time or for another
+reason, failed, and `published` for every version of its package that `main` owes it (below, "The answers come from
+`main`"), whoever published it. With nothing of these it says nothing new, lists the refusals that stand, and closes.
+It stays open only when this run refused or failed something; a version published later, by a request or the round,
+closes it, and the bot says `published` once on each request. A `register` closes this way only when the bot took it (its
 answer says `registered <name>:`): a `register` the bot refused stays as it is, and of two registers of one name
 opened together, the one that lost the name is answered by its own run, `<name> is already registered by #<number>`,
 never closed by the `published` of the other. The commit of a register names its issue, `Register <name> (#<number>)`:
@@ -185,6 +184,29 @@ the refusal reads it from `main`. A `register` that took its name, reopened, rea
 says nothing; the same text is never said twice. What the bot has said is read only from its own comments: a line
 `published ...` or `error: ...` written by anyone else is never taken for an answer of the bot. An error of the host while it closes another issue is written in
 the log, and the request goes on.
+
+### The answers come from `main`
+
+What a request is told is read from `main` and from the comments of the bot on the issue, never from what one run
+saw: the `published` lines of a request are the versions of its package that are on `main` now and were not on `main`
+when the issue was opened (the last commit of `main` before its `created_at`), minus the `published` lines the bot
+already wrote on that issue. A request labelled `waiting` is owed the tags refused since then too. So a run that read
+`main` after another run published (its clone held the versions already), a run that was cancelled before it
+answered, and a round that published the versions of an open request all end the same way: the request is told once.
+
+Every round reconciles: at its start and again at its end, every open request, and every closed request still
+labelled `waiting` (closed by its author while it waited), gets what `main` owes it. A request is closed once
+everything it asked is answered, published or, waiting, refused; a closed one is told, stays closed, and loses the
+label. A request reconciles the other open requests of its package, and of the packages that waited for it, at its end.
+
+### What a cancelled run leaves, and who repairs it
+
+| Cancelled | Left | Repaired by |
+|---|---|---|
+| a request, before its commit | nothing on `main`; the request has no answer | the next round publishes the tags, and its reconciliation answers the request `published`; a request with nothing to publish stays open until a version is published or its author reopens it |
+| a `register`, after its commit `Register <name> (#<number>)` and before its answer | the name on `main`, no answer (seen: #348) | the first round 15 minutes after the commit: it answers `registered <name>: <repository> <directory>` with what `main` owes, and closes it unless a tag is refused, as the run would have |
+| a request, after its commit and before its answer | its versions on `main`, no answer | the next round: the versions are owed, the request is told and closed |
+| a round, half way | the packages it committed; the requests not told | the next round, at its start |
 
 A `register` answers `registered <name>: <repository> <directory>`, then its tags. A refusal of `maola.toml` lists
 every problem. A request whose registered folder is no longer on the default branch says so: the tags of another

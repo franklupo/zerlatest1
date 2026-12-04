@@ -3,6 +3,10 @@
 
 # Changelog
 
+## v0.3.9
+
+- A request is told what `main` owes it, not what its run saw: the versions of its package published on `main` since the issue was opened and not yet said by the bot on it. Every round reconciles every open request, and every closed request still labelled `waiting` (told, label off), at its start and at its end; a `register` whose commit `Register <name> (#<number>)` is on `main` with no answer of the bot for 15 minutes gets the answer of its cancelled run. A request no longer says `nothing new` when its clone already held the versions another run published for it, and no request stays open with no answer after a cancelled run (docs/how-it-works.md, "The answers come from `main`").
+
 ## v0.3.8
 
 - A `register` of a repository of a user, not of an organization, no longer fails the bot: Forgejo and Gitea answer 405 to its teams, read as no teams, and only its owner may register it; another account gets the refusal `<user> is not the owner of <repository> nor in a team that writes to it`.
