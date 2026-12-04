@@ -389,6 +389,26 @@ class FromMain(BotTest):
                          "the run of the reopen answers, without the version said before")
         self.assertEqual(h.state(n), "closed")
 
+    def test_reopened_after_the_run_started_is_not_closed(self):
+        # A run that started before a reopen answers what it saw, and leaves the issue open: the run of the reopen
+        # answers the rest, and would stop on a closed issue (v0.3.12).
+        h, B, f = self.host, self.B, self.B.fenced
+        n = h.issue(f"version {N1}", created_at=ago(120), number=40)
+        h.issues[n]["timeline"] += [{"type": "close", "created_at": ago(-1)}, {"type": "reopen", "created_at": ago(-2)}]
+        B.request(str(n))
+        self.assertEqual((h.bodies(n), h.state(n)), ([f(f"published {N1} 0.2.0")], "open"))
+        m = h.issue(f"version {N1}", created_at=ago(120), number=41)
+        h.issues[m]["timeline"] += [{"type": "reopen", "created_at": ago(-2)}]
+        B.close_published(names={N1})
+        self.assertEqual((h.bodies(m), h.state(m)), ([f(f"published {N1} 0.2.0")], "open"), "the round too")
+        # the run of that reopen closes it
+        C = self.twin(self.B, self.host)
+        C.scan = lambda name: C.new_result()
+        C.refresh_pages = lambda number: None
+        C.REOPENED[str(n)] = C.reopened_at(n)
+        C.request(str(n))
+        self.assertEqual(h.state(n), "closed")
+
     def test_closed_while_waiting_told_once(self):
         h, B, f = self.host, self.B, self.B.fenced
         h.issue(f"version {N4}", created_at=ago(120), number=31, state="closed", labels=["waiting"])

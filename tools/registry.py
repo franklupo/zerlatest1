@@ -3144,9 +3144,29 @@ def comment(number, text, close, fence=True, last=False, closed_ok=False):
     if not any(c.get("body") == body for c in (said[-1:] if last else said)):
         mine = api("POST", f"/repos/{ORG}/{REGISTRY}/issues/{number}/comments", {"body": body})
         drop_twin(number, body, mine, last)
-    if close:
+    if close and reopened_since(number):
+        # Reopened after this run started (its author, while a tag was pushed): the run of that reopen answers it
+        # with what main owes it then, and would stop on a closed issue. Left open for it.
+        print(f"issue {number} was reopened after this run started: its own run closes it")
+    elif close:
         api("PATCH", f"/repos/{ORG}/{REGISTRY}/issues/{number}", {"state": "closed"})
     return True
+
+
+def reopened_since(number):
+    # A reopen of the issue after the start of this run, or after the reopen that started it: a run of the reopen is
+    # on its way. The host writes seconds: a reopen in the second this run started counts, the issue stays open, and
+    # the run of the reopen closes it. A timeline that cannot be read: no reopen known.
+    started = REOPENED.get(str(number))
+    try:
+        for event in api_list(f"/repos/{ORG}/{REGISTRY}/issues/{number}/timeline"):
+            if (event.get("type") == "reopen" or event.get("event") == "reopened") and event.get("created_at"):
+                when = moment(event["created_at"])
+                if (when > started) if started else (when >= STARTED.replace(microsecond=0)):
+                    return True
+    except Exception as error:
+        print(f"warning: the timeline of issue {number} cannot be read: {failure(error)}", file=sys.stderr)
+    return False
 
 
 def drop_twin(number, body, mine, last):

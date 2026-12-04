@@ -11,6 +11,7 @@
 - The workflows take `${{ secrets.ZERLA_BOT_TOKEN || github.token }}` and ask for `contents: write` and `issues: write` (`update.yml` also `pull-requests: write`): a registry on GitHub with `store = "registry"` runs with no secret. docs/setup.md says the fine-grained token of `store = "archives"`, its exact permissions, Pages from the branch `pages`, and a user account or an organization.
 - On GitHub the page reads the README of a version from `raw.githubusercontent.com`, its link goes to `/tree/<commit>/`.
 - A `register` repaired by the round (its run cancelled after its commit) reads the tags of its package, as its run would have: a tag not published yet leaves the request open with the label `waiting`, and the round that publishes it tells it. It was closed with `no new tag c/v<version> to read yet` while `c/v0.1.0` existed, and never told of the publish (docs/how-it-works.md).
+- A run, or a round, does not close a request reopened after it started: right before the close it reads the timeline of the issue, and leaves it open to the run of the reopen. An older queued run answered without the version just tagged and closed the issue, and the run of the reopen found it closed and stopped (docs/how-it-works.md, "A request").
 - `tests/test_github.py` and the GitHub flavour of the fake host; `tests/live/run.py` runs its scenarios on `github.com` too (tests/README.md).
 
 ## v0.3.11

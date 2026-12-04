@@ -304,6 +304,11 @@ still registered, with a version. A request of a user who has 5 open requests (`
 `too many open requests`: in a burst the newest are closed, whatever the order the runs take. Close the ones no
 longer needed, then reopen it. A reopened request runs again as a new one, once per reopen: its answer is said again
 even when it is the one of before (the same text is never said twice since the reopen).
+A run never closes a request reopened after it started (or after the reopen that started it): right before it
+closes, it reads the timeline of the issue, and a newer reopen leaves the issue open, with its answer said. The run of
+that reopen answers what `main` owes then and closes it; an older run, queued while a tag was pushed and the issue
+reopened, would otherwise close it without the new version, and the run of the reopen would find it closed and stop.
+The round follows the same rule.
 
 A name under a domain is proven from the internet only: a domain ending in `.internal`, `.local`, `.localhost`,
 `.lan` or `.home.arpa`, or with an address that is not public (private, loopback, link-local), is refused, unless
