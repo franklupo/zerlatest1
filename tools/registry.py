@@ -877,12 +877,20 @@ def same_repository(name, package):
         return (f"{package['repository']} (id {package['repository_id']}) does not exist any more, or the bot cannot "
                 f"read it: its tags wait for it")
     address = f"{FORGE}/{found['full_name']}"
+    changed = []
     if address != package["repository"]:
         if found["owner"]["login"].lower() != package["repository"].split("/")[-2].lower():
             return f"{package['repository']} moved to another owner, {address}: a maintainer binds the name again"
         package["repository"] = address
+        changed.append(f"repository {address}")
+    # The owner of a package is the owner of its repository, as the host writes it: a package registered before
+    # kept the account that opened the issue.
+    if package.get("owner") != found["owner"]["login"]:
+        package["owner"] = found["owner"]["login"]
+        changed.append(f"owner {package['owner']}")
+    if changed:
         write_package(name, package)
-        commit_main(f"Repository of {name}: {address}")
+        commit_main(f"Package {name}: " + ", ".join(changed))
     return None
 
 
@@ -1518,6 +1526,33 @@ def remove(*paths):
             os.remove(path)
 
 
+def latest_version(versions):
+    # The version a project takes by default: the highest stable one not yanked, else the highest not yanked, else
+    # the highest, by SemVer precedence.
+    ordered = sorted(versions, key=version_key, reverse=True)
+    live = [v for v in ordered if not versions[v].get("yanked")]
+    return ([v for v in live if not prerelease(v)] or live or ordered)[0]
+
+
+def repository_owner(package):
+    # The owner shown for a package: the owner of its repository, from its address (the round keeps it the address
+    # of the repository with the id), never the account that opened the register.
+    return package["repository"].rstrip("/").split("/")[-2]
+
+
+def index_registered(site, name, package, owner):
+    # index/<name>.json of a name registered with no version yet: its page says so, and it is not in search.json.
+    doc = {"format": 1, "name": name, "description": "", "license": "", "repository": package["repository"],
+           "directory": package.get("directory", ""), "keywords": [], "homepage": "", "documentation": "",
+           "issues": "", "company": None, "authors": [], "dev_dependencies": [], "dependencies": [],
+           "c_dependencies": [], "used_by": [], "owners": [owner(repository_owner(package))],
+           "deprecated": package.get("deprecated"), "versions": [], "downloads": 0}
+    path = os.path.join(site, "index", *name.split("/")) + ".json"
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", newline="\n") as f:
+        json.dump(doc, f, indent=1, allow_nan=False)
+
+
 def index_package(site, name, package, versions, counts, used_by, owner):
     # The file index/<name>.json of a package, and its line of search.json.
     ordered = sorted(versions, key=version_key, reverse=True)
@@ -1552,7 +1587,7 @@ def index_package(site, name, package, versions, counts, used_by, owner):
                             for dep in latest.get("dependencies", [])],
            "c_dependencies": [dict(zip(("name", "version", "license"), line.split(" ", 2)))
                               for line in latest.get("c_dependencies", [])],
-           "used_by": used_by, "owners": [owner(package["owner"])],
+           "used_by": used_by, "owners": [owner(repository_owner(package))],
            "deprecated": package.get("deprecated"), "versions": entries, "downloads": total}
     path = os.path.join(site, "index", *name.split("/")) + ".json"
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -1586,6 +1621,7 @@ def index():
                 shutil.copyfile(os.path.join(here, file), target)
     search = []
     packages = {}
+    waiting = {}  # registered, no version yet
     for name in registered():
         try:
             package = read_toml(os.path.join(package_dir(name), "package.toml"))
@@ -1595,6 +1631,8 @@ def index():
             continue
         if versions:
             packages[name] = (package, versions)
+        else:
+            waiting[name] = package
     # The READMEs of a package that is no longer registered, or has no version, go: only the latest of each package
     # with a version stays.
     for here, _, files in os.walk(os.path.join(site, "readme")):
@@ -1602,12 +1640,18 @@ def index():
             stem = os.path.relpath(os.path.join(here, file), os.path.join(site, "readme")).replace(os.sep, "/")
             if stem.rsplit(".", 1)[0] not in packages:
                 os.remove(os.path.join(here, file))
+    # Used by: the packages whose latest version depends on it, not any version of them.
     used_by = {name: sorted(other for other, (_, vs) in packages.items() if other != name and any(
-        dep.split(" ")[0] == name for d in vs.values() for dep in d.get("dependencies", []))) for name in packages}
+        dep.split(" ")[0] == name for dep in vs[latest_version(vs)].get("dependencies", []))) for name in packages}
     for name, (package, versions) in packages.items():
         # A package that cannot be written stops only itself: the others and the site go on.
         try:
             search.append(index_package(site, name, package, versions, counts, used_by[name], owner))
+        except Exception as error:
+            ERRORS.append(f"{name}: not in the index: {failure(error)}")
+    for name, package in waiting.items():
+        try:
+            index_registered(site, name, package, owner)
         except Exception as error:
             ERRORS.append(f"{name}: not in the index: {failure(error)}")
     pages = PAGES
@@ -1618,7 +1662,8 @@ def index():
                                 "issues": f"{FORGE}/{ORG}/{REGISTRY}/issues/new", "official": OFFICIAL},
                    "site": site_config(site), "zerla": zerla_version()}, f, indent=1)
     with open(os.path.join(site, "search.json"), "w", newline="\n") as f:
-        json.dump({"format": 1, "packages": search}, f, indent=1, allow_nan=False)
+        # registered: the names with no version yet, out of the search; the page of each says so.
+        json.dump({"format": 1, "packages": search, "registered": sorted(waiting)}, f, indent=1, allow_nan=False)
     with open(os.path.join(site, "owners.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(owner_cache, f, indent=1, sort_keys=True)
     # The page of Zerla, from site/ of the registry: it reads only the JSON written here.
@@ -1934,9 +1979,10 @@ def register(name, official, fields, user):
     clash = name_clash(name, found["id"], directory)
     if clash:
         raise Refused(clash)
-    # The id binds the name to this repository, not to its address (proposal, section 8.14).
+    # The id binds the name to this repository, not to its address (proposal, section 8.14). The owner of the
+    # package is the owner of the repository, not the account that opened the issue (a member of its team).
     package = {"name": name, "repository": address, "repository_id": found["id"], "directory": directory,
-               "owner": user}
+               "owner": found["owner"]["login"]}
     write_package(name, package)
     commit_main(f"Register {name}", register=package)
     return package

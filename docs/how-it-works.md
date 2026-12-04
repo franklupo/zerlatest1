@@ -52,7 +52,7 @@ On GitHub a schedule may start late under load, never because of a push.
 | Where | What |
 |---|---|
 | `zerla.toml` | the configuration: the only file to write |
-| `packages/<name>/package.toml` | the name, its repository (renamed, the bot writes the new address: it follows the id), the id the host gives it, its folder, its owner, the archive of its zips |
+| `packages/<name>/package.toml` | the name, its repository (renamed, the bot writes the new address: it follows the id), the id the host gives it, its folder, its owner (the owner of the repository: the round writes it when it differs), the archive of its zips |
 | `packages/<name>/versions.toml` | every version: tag, commit, `hash`, the zip and its `sha256`, date, dependencies, whether its README shows; the tags refused, with their commit, reason and the dependency they wait for; the tags failed, with their reason and tries |
 | `archives.toml` | the archives that take nothing more |
 | `tools/registry.py` | the bot (until `maola registry` exists) |
@@ -85,6 +85,11 @@ site never asks the host: it reads files already on `pages`.
 `readme/<name>.json` says which version `readme/<name>.md` is of: an index that finds the README of an older version
 reads the one of the latest. The commit of `pages` names the commit of `main` it is written from, and a run that
 started from an older `main` does not write over it.
+The owner of a package on the page is the owner of its repository. `used_by` of a package lists the packages whose
+latest version depends on it: the highest stable version not yanked, else the highest not yanked, by SemVer
+precedence; an older version of them does not count. A name registered with no version yet is not in `search.json`
+(its `registered` lists it): `index/<name>.json` has no versions, and its page says it is registered, with no
+version yet.
 Its script is `site/app.js`, a file and not a script inside the page, so a Content-Security-Policy of `script-src 'self'`
 holds (docs/setup.md).
 

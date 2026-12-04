@@ -427,6 +427,14 @@ async function renderPkg(p,tab,vid){
   view.innerHTML='<p class="empty">Loading <code>index/'+esc(p.name)+'.json</code>&hellip;</p>';
   let d;try{d=await load(p.name)}catch(e){view.innerHTML='<p class="empty">The package file cannot be read ('+esc(e.message)+').</p>';return}
   if(location.hash!=='#'+idOf(p.name)+(vid?'--'+vid:''))return;
+  // A name registered with no version yet: not in the search, its page says so, with its repository and owner.
+  if(!(d.versions||[]).length){
+    head.querySelector('.ver').outerHTML='<span class="vtag">registered, no version yet</span>';
+    head.querySelector('.pkghead').insertAdjacentHTML('beforeend',repoLine(d,{}));
+    const t=(d.directory?d.directory+'/':'')+'v1.0.0';
+    view.innerHTML='<div class="cols"><section><p class="empty">'+nameHtml(d.name)+' is registered: no version is published yet. A version is a tag of its repository, <code>'+esc(t)+'</code>, with the same version in its <code>maola.toml</code>.</p></section><aside class="side">'+owners(d)+'</aside></div>';
+    return;
+  }
   const vs=[...d.versions].reverse(),latest=vs.find(v=>!v.yanked)||vs[0],cur=(vid&&vs.find(v=>vidOf(v.version)===vid))||latest;
   const sel=head.querySelector('.ver');sel.outerHTML='<select class="ver" id="vsel" aria-label="Version">'+vs.map(v=>'<option value="'+vidOf(v.version)+'"'+(v===cur?' selected':'')+'>'+esc(v.version)+'</option>').join('')+'</select>'+(cur===latest?'<span class="vtag">latest</span>':'<a class="vtag '+(cur.yanked?'no':'old')+'" href="#'+idOf(p.name)+'">'+(cur.yanked?'yanked &middot; ':'')+'latest is '+esc(latest.version)+' &rarr;</a>');
   head.querySelector('#vsel').addEventListener('change',e=>{const v=vs.find(x=>vidOf(x.version)===e.target.value);location.hash=idOf(p.name)+(v===latest?'':'--'+e.target.value)});
@@ -458,6 +466,8 @@ function route(){
 }
 fetch('config.json').then(r=>r.ok?r.json():{}).catch(()=>({})).then(c=>{CFG=c;applyConfig();return fetch('search.json')}).then(r=>r.json()).then(s=>{
   all=Array.isArray(s.packages)?s.packages:[];all.forEach(p=>byId[idOf(p.name)]=p);
+  // The names registered with no version yet: a page each, never a result of the search.
+  (Array.isArray(s.registered)?s.registered:[]).forEach(n=>{if(!byId[idOf(n)])byId[idOf(n)]={name:String(n),version:'',description:''}});
   route();
   window.addEventListener('hashchange',route);
 }).catch(e=>{view.innerHTML='<p class="empty">search.json cannot be read ('+esc(e.message)+').</p>'});
