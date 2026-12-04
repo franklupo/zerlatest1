@@ -11,6 +11,7 @@
 - The checks of the files of a version (paths, links, submodules, two paths that are one file, the weight unpacked) list every problem in one refusal, the first 10 then how many more, not the first only; every path is from the folder of the package, a link or a submodule too.
 - `license` of `maola.toml` must be an SPDX expression, as docs/publish.md said: ids of a short copy of the SPDX License List kept in the bot (`SPDX_IDS`, `SPDX_EXCEPTIONS`), `AND`, `OR`, `WITH`, `+`, parentheses, and `LicenseRef-<name>` for any other license. `homepage`, `documentation`, `issues` and `company.url` must be `https://` addresses; `http://` only for the host of the registry when it is served over `http://`. These problems are listed with every other problem of the manifest.
 - The zip of a version leaves out every subfolder that has its own `maola.toml`, at any depth, with everything inside it, as Cargo does: it is another package. A package at the root of a repository no longer carries the packages of its subfolders. The zips published before stay as they are.
+- The bot reads only its own comments to know what it said: the dedup of an answer, and the closing of the open requests of a published package. A `published ...` or `error: ...` line written by another user no longer silences an answer or keeps a request open.
 
 ## v0.3.7
 

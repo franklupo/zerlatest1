@@ -158,7 +158,8 @@ for another reason, failed. With nothing new it says so, lists the refusals that
 only when this run refused or failed something; a version published later, by a request or the round, closes it,
 and the bot says `published` once on each request. A `register` the bot refused stays as it is: a version of that
 name is not its answer. Right before an answer the bot reads the issue again: closed by another run meanwhile, it
-says nothing; the same text is never said twice. An error of the host while it closes another issue is written in
+says nothing; the same text is never said twice. What the bot has said is read only from its own comments: a line
+`published ...` or `error: ...` written by anyone else is never taken for an answer of the bot. An error of the host while it closes another issue is written in
 the log, and the request goes on.
 
 A `register` answers `registered <name>: <repository> <directory>`, then its tags. A refusal of `maola.toml` lists

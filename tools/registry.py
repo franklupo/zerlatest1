@@ -1742,9 +1742,12 @@ def close_published(published, skip=None):
 
 
 def comments(number):
-    # The comments of the issue. For the request of a run started by a reopen, only those after the reopen: what the
-    # bot said before it closed the request is not said again only if it is said again now.
-    found = api("GET", f"/repos/{ORG}/{REGISTRY}/issues/{number}/comments") or []
+    # The comments the bot wrote on the issue: the only ones its answers and the closing of requests read, so a line
+    # `published ...` written by anyone else is never taken for an answer. For the request of a run started by a
+    # reopen, only those after the reopen: the answer of before does not stop the answer of now.
+    me = bot_login()
+    found = [c for c in api("GET", f"/repos/{ORG}/{REGISTRY}/issues/{number}/comments") or []
+             if (c.get("user") or {}).get("login") == me]
     since = REOPENED.get(str(number))
     if since is None:
         return found
