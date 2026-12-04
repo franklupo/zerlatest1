@@ -3,42 +3,88 @@
 
 # The tests of the bot
 
-The tests of `tools/registry.py`, with the standard library only (`unittest`), on Windows and Linux:
+The tests of `tools/registry.py`, with the standard library only (`unittest`), on Windows and Linux. From the root of
+the repository:
 
 ```
-python -m unittest discover tests
+python -m unittest discover tests                        # every test
+python -m unittest discover tests -p test_answers.py     # one file
+python -m unittest discover tests -k test_register       # the tests whose name holds the text
 ```
 
-Python 3.11 or newer and git on the `PATH`. Every folder a test makes goes under one temporary folder, removed at the
-end; set `TEMP` (Windows) or `TMPDIR` to choose where.
+A file runs through `discover`, not as `python -m unittest tests.test_x`: the tests import `support` from the folder
+`tests/`. Python 3.11 or newer and git on the `PATH`. Every folder a test makes goes under one temporary folder,
+removed at the end; set `TEMP` (Windows) or `TMPDIR` to choose where.
 
-`ZERLA_TESTS_FAST=1` skips the tests marked slow: the ones that run many git commands (the interleavings of two
-runs, the round end to end, the branch `pages`). A git command costs about a tenth of a second on Windows.
+## The environment
+
+| Variable | What |
+|---|---|
+| `ZERLA_TESTS_FAST=1` | skips the tests marked slow (`support.slow`): the ones that run many git commands, the interleavings of two runs, the round end to end, the branch `pages`. A git command costs about a tenth of a second on Windows, a fetch or a push half a second |
+| `ZERLA_CONCURRENCY_ALL=1` | `test_concurrency.py` tries each pair of runs at both sides of the second push too, not only of the first: about twice the time |
+| `ZERLA_FUZZ_ITERATIONS=<n>` | `test_fuzz.py` runs n times its rounds (1 by default) |
+| `ZERLA_FUZZ_SEED=<n>` | `test_fuzz.py` from another seed; a failure names the input, and the same seed gives it again |
 
 ## How a test sees the bot
 
 - `support/bot.py` loads the bot as a module in a registry of its own: two loads are two runs, each with its clone,
-  its globals and its clock (`FakeTime`: `sleep()` returns at once). `BotTest` restores the environment after each
-  test, since the bot writes `GIT_CONFIG_*` when it is loaded.
+  its globals and its clock (`FakeTime`: `sleep()` returns at once, `offset` moves `time()`). `BotTest` restores the
+  environment after each test, since the bot writes `GIT_CONFIG_*` when it is loaded.
 - `support/host.py` is a fake Forgejo behind `fetch()` of the bot, so the real `api()` runs on it: issues, comments
   with ids, authors and times, labels, the timeline, repositories, releases and assets, contents, teams, pull
   requests. `fail()` makes a read or a write fail (a code or a timeout), `on()` lets another run act at that moment.
 - `support/gitkit.py` builds real git repositories: the objects of a package are written by hand, so a tree may hold
   any path git can hold (a name Windows refuses, a path that is not UTF-8, a link, a submodule) without a checkout. The
   registry and its clones are copied from a template made once.
+- `test_concurrency.py` puts a second run at a push of the first: every git of the first goes through its
+  `subprocess.run`, and at the push chosen the second run starts from `main` as it is then, runs to its end, and the
+  first goes on.
 
 ## The files
 
 | File | What |
 |---|---|
 | `test_manifest.py` | `maola.toml`: every problem in one refusal, SPDX, https addresses, invisible characters |
+| `test_semver.py` | SemVer at its edges, odd addresses |
 | `test_tree.py` | the files of a version: bad paths, nested packages, two paths that are one file |
+| `test_collisions.py` | names, folders and files that collide; the tags of a folder read by another package |
 | `test_names.py` | a name registered once, one folder one package, reserved names, two registers together |
 | `test_publish.py` | the upload: one asset per version, the release made by runs together |
 | `test_merge.py` | runs that commit together: `[failed]` never beats a publish, `versions.toml` merged by entry |
-| `test_answers.py` | the answers on the issues: once, from `main`, only the comments of the bot, `waiting`, twins |
+| `test_concurrency.py` | two runs interleaved at their pushes (publish, failure, refusal, round, register, stats, pages): one entry per version, no `[failed]` or `[refused]` line for a published tag, one answer text per issue, the zips the versions |
+| `test_answers.py` | the answers on the issues: once, from `main`, only the comments of the bot, `waiting`, twins, a reopen, a run stopped after its commit |
 | `test_archives.py` | the archives: made ahead, the issue for the maintainers, hand-made repositories, empty releases |
 | `test_stats.py`, `test_pages.py` | the branches `stats` and `pages` |
+| `test_fuzz.py` | random manifests, paths and trees from a fixed seed: only refusals, no path out of the zip, the same bytes |
 | `test_workflows.py`, `test_token.py`, `test_api.py` | the workflows, the token in the environment, the reads of the host |
+| `test_live_plan.py` | the scenarios of `live/`, planned without a host |
 
 A test that shows a bug of the bot, not yet fixed, is marked `expectedFailure` with a comment that names the bug.
+
+## On a real Forgejo
+
+`live/run.py` runs the scenarios of `live/scenarios/` on a real host, with a registry made from this template and
+its workflows: it opens issues, pushes tags in a repository of a user, waits for the runs, then checks the answers,
+`versions.toml` and the zips of the archives. It is not part of `discover`, and writes on the host: a registry for
+tests, never the one of the users.
+
+```
+python tests/live/run.py --dry-run              # the plan of every scenario, nothing read or written
+python tests/live/run.py two_requests           # one scenario
+```
+
+| Variable | What |
+|---|---|
+| `ZERLA_FORGE_URL` | the host, `https://forge.example` |
+| `ZERLA_REGISTRY` | the registry, `<org>/<repository>` |
+| `ZERLA_BOT` | the account of the bot: its comments are the answers |
+| `ZERLA_TOKEN_FILES` | `user=path` pairs, separated by `;` on Windows and `:` elsewhere: the file of each user holds its token |
+| `ZERLA_LIVE_TIMEOUT` | the seconds a wait lasts at most, 600 by default |
+
+A token is read from its file and never printed; git gets it from `GIT_CONFIG_*` of its own environment, never in an
+address or a command line. A scenario is a TOML file: `about`, then `[[step]]` tables run in order, each with `do`:
+`repo`, `tag`, `issue` (`as` names it for the steps after), `comment`, `close`, `reopen`, `round` (dispatches
+`scan.yml`), `wait` (until the bot answered, and the state), `answer` (lines it holds, lines it does not, each text
+once), `versions` (`versions.toml` on `main`, no `[refused]` or `[failed]` line for a published tag), `assets` (one zip
+per version). `{run}` is an id of the run, so the names of a scenario are new each time; `{host}`, `{forge}`,
+`{registry}`, `{bot}` and `{user.<name>}` (the login of a user of `ZERLA_TOKEN_FILES`) are filled in every string.
