@@ -920,6 +920,7 @@ ARCHIVE_LABEL = "archive needed"
 # A request that waits for an archive: its label, and its one answer. The author learns nothing of archives.
 WAITING_LABEL = "waiting"
 WAITING = "waiting: this request will go on by itself, nothing to do"
+REPOSITORY_WAITING = "waiting: this request goes on by itself once the repository can be read"
 LABEL_COLORS = {ARCHIVE_LABEL: "#d93f0b", WAITING_LABEL: "#fbca04"}
 # The next archive the host refused to create in this run, with why: asked once a run, not once a package.
 REFUSED_CREATE = {}
@@ -1386,7 +1387,9 @@ def new_result():
     # moved), never a reason to keep a request open. others: the versions of other packages a request published,
     # whose refusal waited for its package.
     # waiting: the versions that wait for an archive (ArchiveWait); the author is told only WAITING.
-    return {"published": [], "refused": [], "failed": [], "notes": [], "others": [], "waiting": []}
+    # unreadable: "<name>: <why>", the package whose repository cannot be read now (deleted, moved to another owner):
+    # its tags wait for it, and a request waits with them.
+    return {"published": [], "refused": [], "failed": [], "notes": [], "others": [], "waiting": [], "unreadable": []}
 
 
 def scan(only=None):
@@ -1427,7 +1430,7 @@ def scan_package(name, request, result):
     try:
         reason = same_repository(name, package)
         if reason:
-            result["refused"].append(f"{name}: {reason}")
+            result["unreadable"].append(f"{name}: {reason}")
             return
         tags = remote_tags(package)
     except Exception as error:
@@ -1581,7 +1584,7 @@ def published_meanwhile(name, result, fetch=False):
 def published_since(name, before, result):
     # A request with nothing new reads main again before it says so: the versions of its package published since this
     # run started, by another run that read the same tags first, are its answer, `published`, never "nothing new".
-    if any(result[key] for key in ("published", "refused", "failed", "waiting")):
+    if any(result[key] for key in ("published", "refused", "failed", "waiting", "unreadable")):
         return
     try:
         git("fetch", "-q", "origin", "main")
@@ -1742,31 +1745,37 @@ def standing_refusals(name):
     return lines[:20] + ([f"and {len(lines) - 20} more"] if len(lines) > 20 else [])
 
 
-def close_published(published, skip=None):
+def close_published(published, skip=None, refused=()):
     # The other open requests of a package (register or version) end when one of its versions is published, also by
     # the round of the tags after a refusal: one comment says what was published. The request of this run (skip)
     # already has its answer. A register closes only when the bot took it (its answer says `registered <name>:`): a
     # register the bot refused, or one that lost the name to another register and has not answered yet, is not the
-    # request of the owner, and its own run answers it. An error of the host on another issue is logged, and the run goes on:
-    # it never fails the request of this run, nor answers on it.
-    by_name = {}
+    # request of the owner, and its own run answers it. A request with the label waiting (its repository could not be
+    # read, or no archive took the version) is closed by the round once it publishes or refuses a version of its package:
+    # refused, the lines of the refusals (the author fixes the tag, then reopens the request). An error of the host on
+    # another issue is logged, and the run goes on: it never fails the request of this run, nor answers on it.
+    by_name, refused_by_name = {}, {}
     for line in published:
-        by_name.setdefault(line.rsplit(" ", 1)[0], []).append(line)
+        by_name.setdefault(line.rsplit(" ", 1)[0], []).append(f"published {line}")
+    for line in refused:
+        refused_by_name.setdefault(line.split(": ", 1)[0].rsplit(" ", 1)[0], []).append(f"refused {line}")
     try:
-        items = open_requests() if by_name else []
+        items = open_requests() if by_name or refused_by_name else []
     except Exception as error:
         print(f"warning: the open requests cannot be read, none is closed: {failure(error)}", file=sys.stderr)
         return
     for item in items:
         words = item["title"].split()
-        if words[1] not in by_name or str(item["number"]) == str(skip):
+        waiting = any(l.get("name") == WAITING_LABEL for l in item.get("labels") or [])
+        mine = by_name.get(words[1], []) + (refused_by_name.get(words[1], []) if waiting else [])
+        if not mine or str(item["number"]) == str(skip):
             continue
         try:
             # Another run may have said it here already: the run of this very request, for the same version.
             said = {line for c in comments(item["number"]) for line in (c.get("body") or "").splitlines()}
-            if words[0] == "register" and not any(line.startswith(f"registered {words[1]}:") for line in said):
+            if words[0].lower() == "register" and not any(line.startswith(f"registered {words[1]}:") for line in said):
                 continue
-            lines = [f"published {line}" for line in by_name[words[1]] if f"published {line}" not in said]
+            lines = [line for line in mine if line not in said]
             if lines:
                 comment(item["number"], "\n".join(lines), close=True)
             set_label(item["number"], WAITING_LABEL, False, item.get("labels") or [])
@@ -1820,7 +1829,7 @@ def open_requests(user=None):
         batch = api("GET", f"/repos/{ORG}/{REGISTRY}/issues?state=open&type=issues&limit=50&page={page}{by}") or []
         for item in batch:
             words = item["title"].split()
-            if (len(words) == 2 and words[0] in ("register", "version")
+            if (len(words) == 2 and words[0].lower() in ("register", "version")
                     and (not user or (item.get("user") or {}).get("login") == user)):
                 found.append(item)
         if len(batch) < 50:
@@ -2642,8 +2651,18 @@ def answer(number, name, result, registered_as=None):
     if registered_as:
         directory = registered_as.get("directory", "")
         head = [f"registered {name}: {registered_as['repository']}" + (f" {directory}" if directory else "")]
-        if not lines and not result["waiting"]:
+        if not lines and not result["waiting"] and not result["unreadable"]:
             lines = [f"no new tag {directory + '/' if directory else ''}v<version> to read yet"]
+    if result["unreadable"]:
+        # The repository cannot be read: the author is told why, and the request waits, labelled, for the round that
+        # reads the repository again and publishes or refuses.
+        comment(number, "\n".join(head + lines + result["unreadable"] + result["notes"] + [REPOSITORY_WAITING]),
+                close=False)
+        try:
+            set_label(number, WAITING_LABEL, True)
+        except Exception as error:
+            print(f"warning: the label {WAITING_LABEL} is not on issue {number}: {failure(error)}", file=sys.stderr)
+        return
     if result["waiting"]:
         # The author learns only that the request goes on by itself: one answer, the label, nothing of archives.
         said = any(WAITING in (c.get("body") or "") for c in comments(number))
@@ -2693,7 +2712,9 @@ def request(number):
     fields = dict(line.split(":", 1) for line in body.splitlines() if ":" in line)
     fields = {k.strip(): v.strip() for k, v in fields.items()}
     user = (found.get("user") or {}).get("login", "")
-    if title[:1] not in (["register"], ["version"]):
+    # The word of the request in any case: `VERSION <name>` is a request too.
+    word = title[0].lower() if title else ""
+    if word not in ("register", "version"):
         # Not a request: a report, a yank, a question, a security contact. It is for the maintainers, and the bot
         # says nothing on it.
         print(f"issue {number} is not a request: for the maintainers")
@@ -2705,7 +2726,7 @@ def request(number):
                 close=True)
         return
     try:
-        if len(title) != 2 or title[0] not in ("register", "version"):
+        if len(title) != 2:
             raise Refused("the title is `register <name>` or `version <name>`")
         name = title[1]
         official = official_name(name)
@@ -2714,9 +2735,9 @@ def request(number):
                           f"an account of this host then its parts (`{HOST}/<account>/db`); the parts are a-z, 0-9 and _")
         registered_as = None
         before = set(versions_of(name))  # main as the clone of this run holds it
-        if title[0] == "register" and registered_by(name) == f" by #{number}" and name in registered():
+        if word == "register" and registered_by(name) == f" by #{number}" and name in registered():
             pass  # the register that took the name, reopened: it reads the tags as a version request
-        elif title[0] == "register":
+        elif word == "register":
             registered_as = register(name, official, fields, user, number)
         elif name not in registered():
             raise Refused(f"{name} is not registered: open `register {name}` first")
@@ -2773,10 +2794,10 @@ if __name__ == "__main__":
     elif command == "scan":
         result = scan(sys.argv[2] if len(sys.argv) > 2 else None)
         published = result["published"]
-        print("\n".join(published + result["refused"]))
+        print("\n".join(published + result["refused"] + result["unreadable"]))
         commit_main("Versions: " + ", ".join(published)) if published else None
         index()
-        close_published(published)
+        close_published(published, refused=result["refused"])
     elif command == "stats":
         stats()
         index()

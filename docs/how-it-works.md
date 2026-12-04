@@ -178,7 +178,11 @@ published yet, once that dependency is: `app 1.0.0` and `lib 1.0.0` tagged toget
 published in the same run. A failed tag is read again by every round. A tag whose repository cannot be read (the
 fetch, the tag, its files) 3 times at the same commit becomes a refusal; a failure of the host or of the registry
 (the API, an upload, a full archive) never does, and waits for the next round. A version that waits for a new
-archive is not a failure: its request is labelled `waiting` ("The archives").
+archive is not a failure: its request is labelled `waiting` ("The archives"). A package whose repository cannot be
+read now (deleted, or moved to another owner) is not refused either: its request answers why, gets the label
+`waiting`, and the round that reads the repository again closes it with what it published or refused (a refused one:
+the author fixes the tag and reopens the request). The first word of the title is read in any case: `VERSION <name>`
+is a request.
 
 A tag moved after its version was published is ignored, since a version never changes; the answer of a request says
 so.

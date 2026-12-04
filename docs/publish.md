@@ -100,7 +100,12 @@ It answers on the issue, in one comment:
 - `failed <name> <version>: <reason>`: the bot or the host failed, not your package; the next round tries again;
 - `<name>: nothing new`, with the refusals that stand: the issue closes;
 - `waiting: this request will go on by itself, nothing to do`: the issue stays open with the label `waiting`, and a
-  later round publishes the version and closes it with `published <name> <version>`.
+  later round publishes the version and closes it with `published <name> <version>`;
+- `<repository> does not exist ...` or `moved to another owner ...`, then `waiting: this request goes on by itself
+  once the repository can be read`: the issue stays open with the label `waiting`; the round that reads the
+  repository again closes it with what it published or refused.
+
+The word of the title may be in any case: `VERSION <name>` is a `version` request.
 
 A `register` answers first `registered <name>: <repository> <directory>`, then what happened to the tags, as a
 `version` request does: `no new tag <directory>/v<version> to read yet` when there is none.
@@ -200,7 +205,7 @@ repository: others become links.
 
 | The answer says | Fix |
 |---|---|
-| the title is `register <name>` or `version <name>` | the title is two words: `register` or `version`, then the name |
+| the title is `register <name>` or `version <name>` | the title is two words: `register` or `version` (any case), then the name |
 | `<name>` is not a name of the registry | follow the rules of the name, above |
 | `<name>` is not registered | open `register <name>` first |
 | `<name>` is already registered (by #N); is the start of another name | choose another name; to move your package to another folder or repository, ask the maintainers (below) |

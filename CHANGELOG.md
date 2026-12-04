@@ -17,6 +17,7 @@
 - A request that finds nothing new reads `main` again before it says so: the versions of its package published since the run started, by another run that read the same tags first, are answered `published`, not `nothing new`.
 - Two runs of `stats.yml` together no longer fail the one that pushes second: it reads the branch `stats` again and writes its totals over it, 5 times at most; when the other wrote the same totals, it ends well with a note. The round writes a change of `package.toml` (the id, a rename, the owner) over `main` as it is now when `main` moved, instead of a rebase that conflicts: a round next to another round or a request no longer fails, and the same change made by the other leaves nothing to commit.
 - A `register` whose version waits for an archive no longer says `no new tag ... to read yet` next to `waiting`. An error of the host is quoted as text, decoded as UTF-8, never as `b'...'`; a path that is not UTF-8 is quoted the same way.
+- The first word of a request is read in any case: `VERSION <name>` is a `version` request, no longer an issue for the maintainers. A request whose repository cannot be read (deleted, moved to another owner) answers why, with `waiting: this request goes on by itself once the repository can be read` and the label `waiting`, instead of a refusal that stayed open forever; the round closes it once it publishes or refuses a version of the package.
 
 ## v0.3.7
 
