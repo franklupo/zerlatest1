@@ -59,7 +59,7 @@ version `2022-11-28`; anywhere else the API of Forgejo and Gitea (`/api/v1`). Wh
 | `request.yml` | an issue is opened or reopened | `register <name>` or `version <name>`: publishes, answers on the issue what this run decided, closes it unless it refused or failed something new; then the site, when `main` changed and no newer request waits to run. Any other issue is for the maintainers: the bot says nothing |
 | `scan.yml` | every 30 minutes, a push that changes `zerla.toml`, `archives.toml`, `site/`, `tools/` or `policies/`, or by hand | the round of the tags: every new tag of a registered package becomes a version, at most 10 a package a round, one commit a package; then the site again |
 | `stats.yml` | every night at 02:17 UTC, or by hand | the downloads of the day on the branch `stats`, then the index |
-| `tests.yml` | a push or a pull request | the tests of the bot (`tests/README.md`) on the repository of Zerla; in a registry, which has a `zerla.toml`, it ends at once and does nothing |
+| `tests.yml` | a push or a pull request that changes `tools/`, `tests/`, `.github/` or `docs/` | the tests of the bot (`tests/README.md`) on the repository of Zerla; the data commits of a registry never start it, and in a registry, which has a `zerla.toml`, it ends at once and does nothing |
 
 A job fails only when the bot or the host failed: a refusal is an answer, and its job ends well.
 

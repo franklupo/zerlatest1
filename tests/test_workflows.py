@@ -3,7 +3,7 @@
 #
 # The workflows and the commands of the bot: what request.yml passes, what scan runs and in which order, update run
 # twice together.
-import base64, os, shutil, subprocess
+import base64, os, re, shutil, subprocess
 
 from support import REPO, REGISTRY_PY, slow
 from support.bot import BotTest, load
@@ -45,6 +45,23 @@ class Workflows(BotTest):
                                  env={**os.environ, "T": token}, capture_output=True, text=True, timeout=60).stdout
         header = "Authorization: Basic " + base64.b64encode(f"x-access-token:{token}".encode()).decode()
         self.assertEqual("Authorization: Basic " + snippet, header)
+
+    def test_the_tests_run_only_for_what_they_test(self):
+        # v0.3.12: the data commits of a registry started the tests at each one, and filled the queue of the runner.
+        wf = workflow("tests")
+        on = wf[wf.index("\non:"):wf.index("\npermissions:")]
+        paths = '[tools/**, tests/**, .github/**, docs/**]'
+        self.assertEqual(on.count(f"paths: {paths}"), 2, on)
+        self.assertIn("push:\n    paths:", on)
+        self.assertIn("pull_request:\n    paths:", on)
+        self.assertIn("[ ! -f zerla.toml ] || {", wf, "a registry still ends at once")
+        # every file the suite reads from Zerla is under those paths
+        read = {"tools", "tests", ".github", "docs"}
+        for name in os.listdir(os.path.dirname(__file__)):
+            if name.endswith(".py"):
+                with open(os.path.join(os.path.dirname(__file__), name), encoding="utf-8") as f:
+                    for folder in re.findall(r"os\.path\.join\(REPO, \"([^\"]+)\"", f.read()):
+                        self.assertIn(folder, read, name)
 
     def test_the_round_reconciles_at_its_start_and_at_its_end(self):
         with open(REGISTRY_PY, encoding="utf-8") as f:

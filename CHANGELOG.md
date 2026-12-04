@@ -18,6 +18,7 @@
 - An archive archived on the host takes nothing more, as a full one: its `archived` is read from the list of the repositories, and again when the host refuses a release (Forgejo answers 500, not 403). Its packages go on in the last archive, or wait for the next one and the issue for the maintainers says it is archived. The bot no longer reads the release again for 60 seconds and fails (docs/how-it-works.md, "The archives").
 - An address of `maola.toml` whose host is not ASCII is refused with the punycode to write (`bücher.example`, `xn--bcher-kva.example`; a U+FF0E dot), and an address whose host is an IP address, IPv4 or IPv6 (`https://127.0.0.1/`, `https://[::1]:8443/x`), is refused (docs/publish.md).
 - Every string of `maola.toml` (the description, the keywords, the names of the authors and of `company`, the others too) is read in Unicode NFC before the checks and in what is stored; a combining mark is not refused (docs/publish.md).
+- `tests.yml` runs only for a push or a pull request that changes `tools/`, `tests/`, `.github/` or `docs/`, what the tests read: the data commits of a registry no longer start it at each one and fill the queue of the runner. In a registry it still ends at once (tests/README.md).
 - `tests/test_github.py` and the GitHub flavour of the fake host; `tests/live/run.py` runs its scenarios on `github.com` too (tests/README.md).
 
 ## v0.3.11
