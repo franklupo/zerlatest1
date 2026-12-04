@@ -1,0 +1,89 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Corsinvest Srl
+
+about = "a tag refused (the version of maola.toml is not the one of the tag), then the tag moved and the request reopened"
+
+[[step]]
+do = "repo"
+user = "anna"
+name = "zt{run}"
+files = { "maola.toml" = "[package]\nname = \"{host}/{user.anna}/zt{run}\"\nversion = \"9.9.9\"\nlicense = \"MIT\"\n" }
+
+[[step]]
+do = "issue"
+user = "anna"
+as = "register"
+title = "register {host}/{user.anna}/zt{run}"
+body = "repository: {forge}/{user.anna}/zt{run}"
+
+[[step]]
+do = "wait"
+issue = "register"
+state = "closed"
+
+[[step]]
+do = "tag"
+user = "anna"
+repo = "zt{run}"
+tag = "v0.1.0"
+
+[[step]]
+do = "issue"
+user = "anna"
+as = "version"
+title = "version {host}/{user.anna}/zt{run}"
+
+[[step]]
+do = "wait"
+issue = "version"
+state = "open"
+
+[[step]]
+do = "answer"
+issue = "version"
+has = ["refused {host}/{user.anna}/zt{run} 0.1.0: the tag says 0.1.0, maola.toml says 9.9.9"]
+state = "open"
+
+[[step]]
+do = "versions"
+package = "{host}/{user.anna}/zt{run}"
+versions = []
+refused = ["v0.1.0"]
+
+[[step]]
+do = "tag"
+user = "anna"
+repo = "zt{run}"
+tag = "v0.1.0"
+files = { "maola.toml" = "[package]\nname = \"{host}/{user.anna}/zt{run}\"\nversion = \"0.1.0\"\nlicense = \"MIT\"\n" }
+
+[[step]]
+do = "close"
+user = "anna"
+issue = "version"
+
+[[step]]
+do = "reopen"
+user = "anna"
+issue = "version"
+
+[[step]]
+do = "wait"
+issue = "version"
+answers = 2
+state = "closed"
+
+[[step]]
+do = "answer"
+issue = "version"
+has = ["published {host}/{user.anna}/zt{run} 0.1.0"]
+
+[[step]]
+do = "versions"
+package = "{host}/{user.anna}/zt{run}"
+versions = ["0.1.0"]
+
+[[step]]
+do = "assets"
+package = "{host}/{user.anna}/zt{run}"
+versions = ["0.1.0"]

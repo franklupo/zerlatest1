@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Corsinvest Srl
+
+about = "two version requests of one new tag, opened together: one zip, one entry, each request told published once"
+
+[[step]]
+do = "repo"
+user = "anna"
+name = "zt{run}"
+files = { "maola.toml" = "[package]\nname = \"{host}/{user.anna}/zt{run}\"\nversion = \"0.1.0\"\nlicense = \"MIT\"\n" }
+
+[[step]]
+do = "issue"
+user = "anna"
+as = "register"
+title = "register {host}/{user.anna}/zt{run}"
+body = "repository: {forge}/{user.anna}/zt{run}"
+
+[[step]]
+do = "wait"
+issue = "register"
+state = "closed"
+
+[[step]]
+do = "tag"
+user = "anna"
+repo = "zt{run}"
+tag = "v0.1.0"
+
+[[step]]
+do = "issue"
+user = "anna"
+as = "one"
+title = "version {host}/{user.anna}/zt{run}"
+
+[[step]]
+do = "issue"
+user = "anna"
+as = "two"
+title = "version {host}/{user.anna}/zt{run}"
+
+[[step]]
+do = "wait"
+issue = "one"
+state = "closed"
+
+[[step]]
+do = "wait"
+issue = "two"
+state = "closed"
+
+[[step]]
+do = "answer"
+issue = "one"
+has = ["published {host}/{user.anna}/zt{run} 0.1.0"]
+
+[[step]]
+do = "answer"
+issue = "two"
+has = ["published {host}/{user.anna}/zt{run} 0.1.0"]
+
+[[step]]
+do = "versions"
+package = "{host}/{user.anna}/zt{run}"
+versions = ["0.1.0"]
+
+[[step]]
+do = "assets"
+package = "{host}/{user.anna}/zt{run}"
+versions = ["0.1.0"]
