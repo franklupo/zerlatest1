@@ -1868,9 +1868,15 @@ def scan_package(name, request, result):
     for tag, version, seen in waiting[:MAX_NEW_TAGS]:
         publish(name, package, directory, tag, version, seen, result)
     if len(waiting) > MAX_NEW_TAGS:
-        result["notes"].append(f"{len(waiting) - MAX_NEW_TAGS} more tags of {name} wait for the next round of the tags: "
-                               f"a round reads at most {MAX_NEW_TAGS} new tags of a package")
+        MORE_TAGS[name] = (f"{len(waiting) - MAX_NEW_TAGS} more tags of {name} wait for the next round of the tags: "
+                           f"a round reads at most {MAX_NEW_TAGS} new tags of a package")
+        result["notes"].append(MORE_TAGS[name])
     commit_package(name, result, mark)
+
+
+# The note of the tags of a package left for the next round, by name: said on every request of the package this run
+# tells, its own and the ones it reconciles, so the requests of one burst read the same.
+MORE_TAGS = {}
 
 
 def folder_gone(package, directory):
@@ -2269,6 +2275,7 @@ def reconcile(item, word, name, package, by_name, refused_by_name, bases):
     if not head and not waiting:
         refused = []  # a request not waiting: its refusals are the ones its own run said
     lines = head + published + refused
+    more = [MORE_TAGS[name]] if name in MORE_TAGS else []
     unread = 0
     if head:
         # The repair answers as the run would have: it reads the tags. A tag not on main yet (another run or the
@@ -2281,7 +2288,7 @@ def reconcile(item, word, name, package, by_name, refused_by_name, bases):
                   f"{failure(error)}", file=sys.stderr)
             return
     if unread:
-        comment(number, "\n".join(lines + [WAITING]), close=False)
+        comment(number, "\n".join(lines + more + [WAITING]), close=False)
         set_label(number, WAITING_LABEL, True, labels)
         return
     if head and not published and not refused:
@@ -2291,6 +2298,7 @@ def reconcile(item, word, name, package, by_name, refused_by_name, bases):
         return
     # A repaired register stays open with refusals, as its run would have left it; any other request ends here.
     close = not (head and refused and not waiting)
+    lines += more
     if item.get("state") == "closed":
         comment(number, "\n".join(lines), close=False, closed_ok=True)
     else:

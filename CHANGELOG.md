@@ -14,6 +14,7 @@
 - A run, or a round, does not close a request reopened after it started: right before the close it reads the timeline of the issue, and leaves it open to the run of the reopen. An older queued run answered without the version just tagged and closed the issue, and the run of the reopen found it closed and stopped (docs/how-it-works.md, "A request").
 - No answer quotes a control or invisible character of the text of the author, from the title or the body of the request too: it shows `?`, as for the values of `maola.toml`. A U+200B inside a name in the title was echoed in `is not a name of the registry` (docs/publish.md).
 - A refusal for control or invisible characters names every distinct one of the field, at most 5 then `and N more`, not the first only: one fix removes them all (docs/publish.md).
+- The note `<N> more tags of <name> wait for the next round of the tags` is said on every request of the package the run tells, also the ones it reconciles and closes, not on its own request only: the requests of one burst read the same (docs/how-it-works.md).
 - `tests/test_github.py` and the GitHub flavour of the fake host; `tests/live/run.py` runs its scenarios on `github.com` too (tests/README.md).
 
 ## v0.3.11

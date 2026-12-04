@@ -245,6 +245,9 @@ Every round reconciles: at its start and again at its end, every open request, a
 labelled `waiting` (closed by its author while it waited), gets what `main` owes it. A request is closed once
 everything it asked is answered, published or, waiting, refused; a closed one is told, stays closed, and loses the
 label. A request reconciles the other open requests of its package, and of the packages that waited for it, at its end.
+A run, or a round, that read more than 10 new tags of a package publishes the lowest 10 and says `<N> more tags of
+<name> wait for the next round of the tags` on every request of that package it tells: its own, and the ones it
+reconciles. The requests of one burst read the same.
 
 ### What a cancelled run leaves, and who repairs it
 

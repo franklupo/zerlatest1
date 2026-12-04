@@ -420,6 +420,21 @@ class FromMain(BotTest):
         C.request(str(n))
         self.assertEqual(h.state(n), "closed")
 
+    def test_more_tags_said_to_every_request_told(self):
+        # A burst of requests of one package: the run that read the tags said "N more tags", the requests it closed
+        # for it did not (v0.3.12). Every request this run tells about the package gets the note.
+        h, B, f = self.host, self.B, self.B.fenced
+        B.remote_tags = lambda p: {f"pk/v1.{i}.0": f"c{i}" for i in range(12)}
+        B.publish = lambda *a: None
+        B.commit_package = lambda *a: None
+        B.same_repository = lambda name, package: None
+        res = B.new_result()
+        B.scan_package(N1, False, res)
+        note = next(n for n in res["notes"] if "more tags" in n)
+        h.issue(f"version {N1}", created_at=ago(120), number=50)
+        B.close_published(names={N1})
+        self.assertEqual(h.bodies(50), [f(f"published {N1} 0.2.0\n{note}")])
+
     def test_closed_while_waiting_told_once(self):
         h, B, f = self.host, self.B, self.B.fenced
         h.issue(f"version {N4}", created_at=ago(120), number=31, state="closed", labels=["waiting"])
