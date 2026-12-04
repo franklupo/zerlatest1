@@ -17,7 +17,7 @@ A file runs through `discover`, not as `python -m unittest tests.test_x`: the te
 removed at the end; set `TEMP` (Windows) or `TMPDIR` to choose where.
 
 `.github/workflows/tests.yml` runs every test on each push and pull request of Zerla that changes `tools/`, `tests/`,
-`.github/` or `docs/` (what the tests read), on `ubuntu-latest` with
+`.github/`, `docs/` or `README.md` (what the tests read), on `ubuntu-latest` with
 `python3` and git only: the repository fetched with plain git, then `python3 -m unittest discover tests`. In a
 registry (it has a `zerla.toml`, and takes the workflows of Zerla through `update.yml`) its data commits never start
 it, and a run (an update of the bot) ends at once and does nothing. A test that reads another folder of Zerla adds
@@ -70,6 +70,7 @@ it to `paths:` of both events.
 | `test_fuzz.py` | random manifests, paths and trees from a fixed seed: only refusals, no path out of the zip, the same bytes |
 | `test_workflows.py`, `test_token.py`, `test_api.py` | the workflows, the token in the environment, the reads of the host |
 | `test_github.py` | the bot on GitHub: every path of the API it uses, `store = "registry"` and `"archives"`, a registry of a user account, the wait on a rate limit, the workflows without a secret; Forgejo as before |
+| `test_readme.py` | the README of a registry: the template's replaced, the owner's never touched, kept by the merge of `update` |
 | `test_live_plan.py` | the scenarios of `live/`, planned without a host |
 
 A test that shows a bug of the bot, not yet fixed, is marked `expectedFailure` with a comment that names the bug.
