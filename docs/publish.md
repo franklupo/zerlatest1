@@ -35,6 +35,8 @@ The exact rules:
 - every part after the owner is a-z, 0-9 and `_` (`[a-z0-9_]+`): no capitals, no `-`;
 - never `local/...`, and never a name that is the start of another one, or that another one starts with
   (`acme.example/db` and `acme.example/db/sqlite` cannot both be registered);
+- never a name the registry reserves in `reserved.toml`, nor a name that starts with it or is the start of it: the
+  name of a package the maintainers removed stays out of reach (docs/how-it-works.md, "Reserved names");
 - the last part need not be the name of the repository: `acme.example/db` may live in `forge.acme.example/acme/database`.
 
 A domain is proven in one of three ways, the first that applies:
@@ -181,6 +183,7 @@ repository: others become links.
 | `<name>` is not a name of the registry | follow the rules of the name, above |
 | `<name>` is not registered | open `register <name>` first |
 | `<name>` is already registered; is the start of another name | choose another name; to move your package to another folder or repository, ask the maintainers (below) |
+| `<name>` is reserved: `<reason>` | choose another name; the owner of a removed package may ask the maintainers to free it |
 | this folder is already the package `<name>` | the folder is published as `<name>`: use that name, or ask the maintainers to move it |
 | the field `repository:` is missing; the repository is `<host>/<owner>/<repository>` | write `repository:` with the address on `<host>` |
 | `<repository>` does not exist, or the bot cannot read it | check the address; a private repository needs the bot to read it |

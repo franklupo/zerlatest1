@@ -1379,6 +1379,10 @@ def name_clash(name, repository_id=None, directory="", packages=None):
     # whoever asks, its owner too: a register never binds a name again, a maintainer moves a package (docs/publish.md).
     # packages: {name: package.toml}, the working tree by default; after a rebase, the packages of main only.
     packages = registered_packages() if packages is None else packages
+    for other, entry in sorted(reserved().items()):
+        if name == other or name.startswith(other + "/") or other.startswith(name + "/"):
+            reason = entry.get("reason") if isinstance(entry, dict) else None
+            return f"{other} is reserved: {reason or 'kept by the maintainers'}"
     if name in packages:
         return f"{name} is already registered"
     if any(n.startswith(name + "/") or name.startswith(n + "/") for n in packages):
@@ -1389,6 +1393,17 @@ def name_clash(name, repository_id=None, directory="", packages=None):
             if package.get("repository_id") == repository_id and package.get("directory", "") == directory:
                 return f"this folder is already the package {other}"
     return None
+
+
+def reserved():
+    # reserved.toml at the root of the registry, written by the maintainers: the names nobody registers, with a reason
+    # and a date (a package removed for malicious code). Read at every register, from the working tree: after a
+    # rebase, the one of main. No file, no reserved name; a file that cannot be read fails the request, never lets a
+    # name through.
+    found = read_toml(os.path.join(ROOT, "reserved.toml")).get("names", {})
+    if not isinstance(found, dict):
+        raise RuntimeError("reserved.toml: `names` is not a table of names")
+    return found
 
 
 def registered_packages():

@@ -32,6 +32,12 @@ or when the law requires it.
 A secret published by mistake (a token, a password) is not fixed by removing the version: it is already copied.
 Revoke the secret, then publish a new version.
 
+## Removing a package
+
+When the registry removes a package (malicious code, the law, the rules above), its name goes to `reserved.toml` of
+the registry, with the reason and the date: nobody else ever registers it, nor a name that starts with it. The
+maintainers may free the name only on request of the same owner.
+
 ## Disputes
 
 For a name, a transfer or a removal, open an issue on {{repository}}, or write to {{contact}}. The registry decides,

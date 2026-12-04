@@ -55,6 +55,7 @@ On GitHub a schedule may start late under load, never because of a push.
 | `packages/<name>/package.toml` | the name, its repository (renamed, the bot writes the new address: it follows the id), the id the host gives it, its folder, its owner (the owner of the repository: the round writes it when it differs), the archive of its zips |
 | `packages/<name>/versions.toml` | every version: tag, commit, `hash`, the zip and its `sha256`, date, dependencies, whether its README shows; the tags refused, with their commit, reason and the dependency they wait for; the tags failed, with their reason and tries |
 | `archives.toml` | the archives that take nothing more |
+| `reserved.toml` | the names nobody registers, with a reason and a date: written by the maintainers, optional (below) |
 | `tools/registry.py` | the bot (until `maola registry` exists) |
 | `site/` | the page, which reads only the JSON of the index |
 | `policies/` | security, usage and privacy of the registry: texts of Zerla to start from, the registry's own once edited |
@@ -64,6 +65,29 @@ On GitHub a schedule may start late under load, never because of a push.
 | `main` | the registry and the bot | yes |
 | `stats` | the downloads per day, the last 90 days | yes: a commit a night |
 | `pages` | what the site and `maola` read | no: written again every time |
+
+### Reserved names
+
+`reserved.toml`, at the root next to `archives.toml`, lists the names that cannot be registered: a package the
+maintainers removed (policies/usage.md), or a name kept for another reason. The maintainers write it by hand; the bot
+reads it at every `register`, and a registry with no `reserved.toml` reserves nothing. A `register` of a reserved name,
+of a name that starts with it, or of the start of it, is refused with `<reserved name> is reserved: <reason>`. A
+reserved name already registered stays registered: to remove a package, a maintainer removes its folder of
+`packages/` and reserves its name in the same commit.
+
+```toml
+# The names nobody registers: removed by the maintainers, or kept.
+[names."acme.example/evil"]
+reason = "removed for malicious code"
+date = 2026-12-04
+
+[names."forge.acme.example/mario/db"]
+reason = "removed at the request of its owner"
+date = 2026-11-20
+```
+
+`reason` is said in the refusal; `date` is for the maintainers. A file that TOML cannot read fails the `register`, and
+the maintainers see it: it never lets a name through.
 
 ## The archives
 

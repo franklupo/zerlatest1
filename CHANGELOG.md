@@ -7,6 +7,7 @@
 
 - Runs of the same new package that create its release together no longer fail: on any error of the host (Forgejo answers 500 to all but one) the release is read again by its tag, with pauses that double, 60 seconds at most, and the run goes on with it. Only a release still missing fails the run. A tag names one release on every host, so there is no second release to clean up.
 - A `[failed]` line never beats a publish. When `main` moved while a run pushed, `versions.toml` of the package is taken from `main` and what the run decided is written over it, entry by entry, with no rebase: a published version wins over a `[refused]` or `[failed]` entry of its tag, and a refusal or failure is written only for a version not on `main`. Before, a failure that reached `main` first made the rebase of the publish conflict, and the publish was dropped with its zip uploaded. A run that failed a version that is on `main` when it answers says `published`, never `failed` then `published` (docs/how-it-works.md, "A request").
+- `reserved.toml` at the root of a registry, written by the maintainers: names nobody registers, each with a `reason` and a `date`. A `register` of a reserved name, of a name that starts with it or of the start of it, is refused, `<name> is reserved: <reason>`. No file reserves nothing; the format is in docs/how-it-works.md. policies/usage.md: the name of a removed package goes to `reserved.toml`, and only its owner may ask to free it.
 
 ## v0.3.5
 
