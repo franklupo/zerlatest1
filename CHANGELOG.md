@@ -14,6 +14,7 @@
 - The bot reads only its own comments to know what it said: the dedup of an answer, and the closing of the open requests of a published package. A `published ...` or `error: ...` line written by another user no longer silences an answer or keeps a request open.
 - The `updated:` comment on the issue for the maintainers goes through the dedup of the answers: two runs that update the issue together say it once (the issue got the same text twice). The same note is said again only after another comment of the bot.
 - Two registers of one name opened together: the one that loses answers `<name> is already registered by #<number>`, read from the commit of the winner, now `Register <name> (#<number>)`. The `published` of the winner no longer closes it in silence: a register is closed by a version only when the bot took it (its answer says `registered <name>:`). A register that took its name, reopened, reads its tags as a version request instead of refusing itself.
+- A request that finds nothing new reads `main` again before it says so: the versions of its package published since the run started, by another run that read the same tags first, are answered `published`, not `nothing new`.
 
 ## v0.3.7
 

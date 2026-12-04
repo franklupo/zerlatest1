@@ -154,7 +154,9 @@ environment of the job it would stop the job before the bot starts).
 
 A `version <name>` request, or the scan after a `register`, reads the new tags, the tags that moved, and every
 refused and failed tag of its package again. It answers only what changed: published, refused for the first time or
-for another reason, failed. With nothing new it says so, lists the refusals that stand, and closes. It stays open
+for another reason, failed. With nothing new it reads `main` again first: the versions of its package published since
+the run started, by another run that read the same tags first, are its answer, `published`. Else it says nothing new,
+lists the refusals that stand, and closes. It stays open
 only when this run refused or failed something; a version published later, by a request or the round, closes it,
 and the bot says `published` once on each request. A `register` closes this way only when the bot took it (its
 answer says `registered <name>:`): a `register` the bot refused stays as it is, and of two registers of one name

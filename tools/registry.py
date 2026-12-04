@@ -1560,6 +1560,19 @@ def published_meanwhile(name, result, fetch=False):
             result["published"].append(f"{name} {version}")
 
 
+def published_since(name, before, result):
+    # A request with nothing new reads main again before it says so: the versions of its package published since this
+    # run started, by another run that read the same tags first, are its answer, `published`, never "nothing new".
+    if any(result[key] for key in ("published", "refused", "failed", "waiting")):
+        return
+    try:
+        git("fetch", "-q", "origin", "main")
+    except Exception:
+        return  # main cannot be read now: the answer says what this run knows
+    for version in sorted(set(main_versions(name)) - before, key=version_key):
+        result["published"].append(f"{name} {version}")
+
+
 def main_versions(name):
     # [versions] of the package on main, as the last fetch saw it: not the files of this run.
     path = "/".join(["packages", *name.split("/"), "versions.toml"])
@@ -2665,6 +2678,7 @@ def request(number):
             raise Refused(f"`{name}` is not a name of the registry: a domain then its parts (`acme.example/db`), or "
                           f"an account of this host then its parts (`{HOST}/<account>/db`); the parts are a-z, 0-9 and _")
         registered_as = None
+        before = set(versions_of(name))  # main as the clone of this run holds it
         if title[0] == "register" and registered_by(name) == f" by #{number}" and name in registered():
             pass  # the register that took the name, reopened: it reads the tags as a version request
         elif title[0] == "register":
@@ -2676,6 +2690,7 @@ def request(number):
                     else f"Nothing new for {name}")
         # Another run may have published a version this one failed, after this run committed: its answer is published.
         published_meanwhile(name, result, fetch=True)
+        published_since(name, before, result)
         published = result["published"]
         answer(number, name, result, registered_as)
         # The other open requests of the package, refused before, and of the packages that waited for it.
