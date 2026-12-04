@@ -55,10 +55,12 @@ class RegisterOnce(BotTest):
         self.assertEqual(sh("git", "status", "--porcelain", cwd=self.B.ROOT), "", "B clean after")
 
     def test_race_same_content_refused_after_rebase(self):
+        # Two requests are two issues: the number in the message keeps the two commits apart, else in the same second
+        # they are one commit (same tree, parent, author, time) and the push of B finds it on main already.
         self.ids[0] = 11
-        self.assertEqual(reg(self.A, "x/acme/same"), "ok")
+        self.assertEqual(reg(self.A, "x/acme/same", number="1"), "ok")
         self.behind(1)
-        self.assertEqual(reg(self.B, "x/acme/same"), "x/acme/same is already registered")
+        self.assertEqual(reg(self.B, "x/acme/same", number="2"), "x/acme/same is already registered by #1")
 
     def test_race_prefix(self):
         self.ids[0] = 2
