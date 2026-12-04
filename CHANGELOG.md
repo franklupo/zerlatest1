@@ -16,6 +16,7 @@
 - Two registers of one name opened together: the one that loses answers `<name> is already registered by #<number>`, read from the commit of the winner, now `Register <name> (#<number>)`. The `published` of the winner no longer closes it in silence: a register is closed by a version only when the bot took it (its answer says `registered <name>:`). A register that took its name, reopened, reads its tags as a version request instead of refusing itself.
 - A request that finds nothing new reads `main` again before it says so: the versions of its package published since the run started, by another run that read the same tags first, are answered `published`, not `nothing new`.
 - Two runs of `stats.yml` together no longer fail the one that pushes second: it reads the branch `stats` again and writes its totals over it, 5 times at most; when the other wrote the same totals, it ends well with a note. The round writes a change of `package.toml` (the id, a rename, the owner) over `main` as it is now when `main` moved, instead of a rebase that conflicts: a round next to another round or a request no longer fails, and the same change made by the other leaves nothing to commit.
+- A `register` whose version waits for an archive no longer says `no new tag ... to read yet` next to `waiting`. An error of the host is quoted as text, decoded as UTF-8, never as `b'...'`; a path that is not UTF-8 is quoted the same way.
 
 ## v0.3.7
 

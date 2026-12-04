@@ -211,7 +211,10 @@ def api(method, path, body=None, raw=None, content_type="application/json"):
                 return None
             if method == "GET" and error.code >= 500 and attempt == 1:
                 continue
-            raise HostError(f"{method} {path}: {error.code} {getattr(error, 'start', b'')!r}", error.code)
+            # The start of the answer as text, never b'...': a refusal quotes it to the author.
+            start = getattr(error, "start", b"") or b""
+            text = start.decode("utf-8", "replace") if isinstance(start, bytes) else str(start)
+            raise HostError(f"{method} {path}: {error.code} {text.strip()}", error.code)
         except TimeoutError:
             if method != "GET" or attempt == 2:
                 raise
@@ -457,7 +460,7 @@ def tree(checkout, commit, directory):
         try:
             inner = raw.decode("utf-8")
         except UnicodeDecodeError:
-            problems.append(f"{raw!r} is not a UTF-8 path")
+            problems.append(f"`{raw.decode('utf-8', 'replace')}` is not a UTF-8 path")
             continue
         mode, kind, blob, size = meta.decode().split()
         if kind != "blob" or mode == "120000":
@@ -2639,7 +2642,7 @@ def answer(number, name, result, registered_as=None):
     if registered_as:
         directory = registered_as.get("directory", "")
         head = [f"registered {name}: {registered_as['repository']}" + (f" {directory}" if directory else "")]
-        if not lines:
+        if not lines and not result["waiting"]:
             lines = [f"no new tag {directory + '/' if directory else ''}v<version> to read yet"]
     if result["waiting"]:
         # The author learns only that the request goes on by itself: one answer, the label, nothing of archives.
