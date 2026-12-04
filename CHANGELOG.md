@@ -3,6 +3,13 @@
 
 # Changelog
 
+## v0.3.7
+
+- The permission to create repositories (Create repositories and `write:organization` on Forgejo and Gitea, Administration on GitHub) is optional. When the open archive passes 80% of `max_packages` or `max_size_mb` of `[archives]`, the bot creates the next archive before it is needed. When the host refuses (401, 403), the bot opens one issue for the maintainers, `needs <name>-archive-NNN`, with the label `archive needed`: why, the error of the host, and how to create it by hand (docs/setup.md, "The archives by hand"). It updates that issue, with a comment, instead of opening another, and the round closes it once the repository exists. Any other error of the host on a create stays an error of the job.
+- When the open archive is full and the next one does not exist, a version that needs it waits: no try counted, no error of the job, nothing written for its tag. Its request gets the label `waiting` and one answer, `waiting: this request will go on by itself, nothing to do`, with nothing about archives. The round after the repository appears publishes it, closes the request and takes the label off.
+- A repository made by hand under the name of an archive is used only when it holds a README at most (`LICENSE` and `.gitignore` too), on branch `main`, or only releases of Zerla. Anything else under that name is named in the issue for the maintainers and never written to; the bot asks for the next number.
+- `maintainers` in `[registry]` of `zerla.toml`, default `[]`: user names of the host, mentioned in the issue for the maintainers and in every update of it, so the host mails them. An entry with `@` or a space is an error of the job.
+
 ## v0.3.6
 
 - Runs of the same new package that create its release together no longer fail: on any error of the host (Forgejo answers 500 to all but one) the release is read again by its tag, with pauses that double, 60 seconds at most, and the run goes on with it. Only a release still missing fails the run. A tag names one release on every host, so there is no second release to clean up.
