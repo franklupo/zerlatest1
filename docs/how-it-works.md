@@ -141,6 +141,10 @@ holds (docs/setup.md).
 
 ## A request
 
+The workflow gives the bot only the number of the issue. The bot reads its title, body and author from the API,
+as they are when the run starts: an edit made before the run is what it reads, and a NUL byte is dropped (in the
+environment of the job it would stop the job before the bot starts).
+
 A `version <name>` request, or the scan after a `register`, reads the new tags, the tags that moved, and every
 refused and failed tag of its package again. It answers only what changed: published, refused for the first time or
 for another reason, failed. With nothing new it says so, lists the refusals that stand, and closes. It stays open

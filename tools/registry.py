@@ -2450,14 +2450,20 @@ def issue():
 def request(number):
     # A request already answered (closed by the run of another request that published its package) has nothing
     # left to say: its own run ends quietly.
+    # The title, the body and the author come from the API, as they are now: never from the event, which holds what
+    # the issue said when it was opened (an edit before the run is read), and never through the environment, where a
+    # NUL byte of the body stops the job before the bot starts. A NUL is dropped.
     found = api("GET", f"/repos/{ORG}/{REGISTRY}/issues/{number}")
-    if found and found.get("state") == "closed":
+    if found is None:
+        raise RuntimeError(f"issue {number} cannot be read")
+    if found.get("state") == "closed":
         print(f"issue {number} is closed: nothing to do")
         return
-    title = os.environ["ISSUE_TITLE"].split()
-    fields = dict(line.split(":", 1) for line in os.environ.get("ISSUE_BODY", "").splitlines() if ":" in line)
+    title = (found.get("title") or "").replace("\x00", "").split()
+    body = (found.get("body") or "").replace("\x00", "")
+    fields = dict(line.split(":", 1) for line in body.splitlines() if ":" in line)
     fields = {k.strip(): v.strip() for k, v in fields.items()}
-    user = os.environ["ISSUE_USER"]
+    user = (found.get("user") or {}).get("login", "")
     if title[:1] not in (["register"], ["version"]):
         # Not a request: a report, a yank, a question, a security contact. It is for the maintainers, and the bot
         # says nothing on it.

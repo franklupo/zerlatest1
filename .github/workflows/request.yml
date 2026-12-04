@@ -18,10 +18,9 @@ jobs:
           FORGE_URL: ${{ github.server_url }}
           REGISTRY_REPOSITORY: ${{ github.repository }}
           REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+          # Only the number: the bot reads the title, the body and the author from the API, as they are now. A body in
+          # the environment stops the job when it holds a NUL byte.
           ISSUE_NUMBER: ${{ github.event.issue.number }}
-          ISSUE_TITLE: ${{ github.event.issue.title }}
-          ISSUE_BODY: ${{ github.event.issue.body }}
-          ISSUE_USER: ${{ github.event.issue.user.login }}
         run: |
           git clone -q "${FORGE_URL/:\/\//://x-access-token:${REGISTRY_TOKEN}@}/${REGISTRY_REPOSITORY}.git" registry
           cd registry
