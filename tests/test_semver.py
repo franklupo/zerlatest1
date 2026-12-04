@@ -84,13 +84,14 @@ class HugeNumbers(BotTest):
     def test_twenty_digits_order(self):
         self.assertLess(self.r.version_key("99999999999999999999.0.0"), self.r.version_key("100000000000000000000.0.0"))
 
-    # BUG: version_key calls int() on a number of more than 4300 digits, and Python refuses it (ValueError: Exceeds
-    # the limit for integer string conversion). scan_package sorts the new tags with version_key outside any try,
-    # so one such tag stops the round of every package. Expected: the version sorts (or is refused), never raises.
-    @unittest.expectedFailure
+    # A number compares by its length and its text, never through int(), which refuses more than 4300 digits: one
+    # such tag would stop the round of every package. Such a version is refused (more than 20 digits), it still sorts.
     def test_a_number_of_5000_digits_never_raises(self):
         huge = "9" * 5000 + ".0.0"
         self.assertLess(self.r.version_key("1.0.0"), self.r.version_key(huge))
+        self.assertIn("has a number of more than 20 digits", self.r.semver_problem(huge))
+        self.assertIn("has a number of more than 20 digits", self.r.semver_problem("1.0.0-rc." + "1" * 21))
+        self.assertIsNone(self.r.semver_problem("18446744073709551615.0.0"))
 
 
 class Addresses(BotTest):

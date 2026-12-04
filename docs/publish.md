@@ -86,8 +86,9 @@ A version is a tag of the repository: `v1.2.0` for the whole repository, `<direc
 | the tag of a folder inside (`v2/v1.0.0` for the root, `packages/db/v1/v1.0.0` for `packages/db`) | a tag of that folder: ignored |
 
 Strict SemVer: numbers without leading zeros, a pre-release of 0-9, A-Z, a-z and `-`, no part empty, no build
-metadata (a version is its tag). Two versions that differ only in case, or in `.` and `-` (`1.0.0-RC1` and
-`1.0.0-rc1`), are one version on the page: the second is refused.
+metadata (a version is its tag), numbers of at most 20 digits (MAJOR, MINOR, PATCH and a numeric pre-release
+identifier). Two versions that differ only in case, or in `.` and `-` (`1.0.0-RC1` and `1.0.0-rc1`), are one version
+on the page: the second is refused.
 
 ## Ask for a version
 
@@ -238,7 +239,7 @@ repository: others become links.
 | `/.well-known/maola` is over 64 KB | list prefixes only, one per line |
 | `<domain>` is a name inside a network; has an address not of the public internet | use a public domain, or ask the maintainers to list it in `[owners]` |
 | the field `directory:` is a folder of the repository ...; is not a folder of | write the folder as it is on the default branch |
-| `<version>` is not a SemVer 2.0 version; has build metadata | tag `v` and a strict SemVer version |
+| `<version>` is not a SemVer 2.0 version; has build metadata; has a number of more than 20 digits | tag `v` and a strict SemVer version |
 | `<version>` and the published `<other>` differ only in case | tag another version |
 | the tag points to a blob / a tree, not a commit | tag a commit |
 | the folder of the package has no `maola.toml`; `maola.toml` cannot be read; has no `[package]`, no `name` | write a valid `maola.toml` at the root of the folder |

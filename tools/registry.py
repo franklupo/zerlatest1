@@ -32,6 +32,9 @@ NUMBER = r"(0|[1-9][0-9]*)"
 IDENTIFIER = r"(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
 SEMVER = re.compile(rf"{NUMBER}\.{NUMBER}\.{NUMBER}(?:-({IDENTIFIER}(?:\.{IDENTIFIER})*))?")
 BUILD = re.compile(r"[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*")
+# The most digits of a number of a version, MAJOR, MINOR, PATCH or a numeric pre-release identifier: a longer one is
+# refused (2^64 has 20 digits).
+NUMBER_DIGITS = 20
 # The most a README weighs to be shown on the page: a bigger one is linked in the repository.
 README_MAX = 512 * 1024
 ROOT = os.getcwd()
@@ -326,11 +329,17 @@ def version_key(text):
     # number and before a word, the shorter list first when one is the start of the other.
     # Identifiers compare in ASCII order, so RC1 comes before rc1. A version published before the strict rule
     # (01.0.0) sorts below every valid one, by its text: it is never the latest.
+    # A number compares by its length, then by its text: without leading zeros that is its value, and it never
+    # goes through int(), which refuses a text of more than 4300 digits.
     m = SEMVER.fullmatch(text)
     if not m:
-        return (0, 0, 0, 0, False, (), text)
-    parts = tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in m[4].split(".")) if m[4] else ()
-    return (1, int(m[1]), int(m[2]), int(m[3]), m[4] is None, parts, "")
+        return (0, (0, ""), (0, ""), (0, ""), False, (), text)
+    parts = tuple((0, number_key(p), "") if p.isdigit() else (1, (0, ""), p) for p in m[4].split(".")) if m[4] else ()
+    return (1, number_key(m[1]), number_key(m[2]), number_key(m[3]), m[4] is None, parts, "")
+
+
+def number_key(digits):
+    return (len(digits), digits)
 
 
 def prerelease(version):
@@ -340,7 +349,11 @@ def prerelease(version):
 
 def semver_problem(version):
     # Why the text after the v of a tag is not a version, or None.
-    if SEMVER.fullmatch(version):
+    m = SEMVER.fullmatch(version)
+    if m:
+        numbers = [m[1], m[2], m[3]] + [p for p in (m[4] or "").split(".") if p.isdigit()]
+        if any(len(n) > NUMBER_DIGITS for n in numbers):
+            return f"{version} has a number of more than {NUMBER_DIGITS} digits: tag a version with shorter numbers"
         return None
     head, plus, build = version.partition("+")
     if plus and SEMVER.fullmatch(head) and BUILD.fullmatch(build):
