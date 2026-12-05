@@ -1,35 +1,28 @@
-<!-- SPDX-License-Identifier: MIT -->
-<!-- Copyright (c) 2026 Corsinvest Srl -->
+# Zerla test 1
 
-# <img src="site/logo.svg" alt="" height="44" align="top"> Zerla
+a test registry on GitHub
 
-**Zerla** is a package registry for [Maola <img src="docs/maola.svg" alt="" height="18">](https://github.com/maola-lang/maola) with no server and no database: a git
-repository holds the registry, its workflows are the bot, releases hold the zips (of the registry itself, or of a few
-more repositories), and a static site shows it all. It runs on Forgejo, Gitea and GitHub.
+A registry of packages for [Maola](https://github.com/maola-lang/maola). The packages, their versions and their documentation: <https://franklupo.github.io/zerlatest1>.
 
-The registry of Maola is one of these: `maola-lang/zerla-index`, at <https://zerla.maola.dev>.
+## Publish a package
 
-## Start a registry
+Register the name once with an issue `register <name>` of this repository, then tag each version, `v1.2.0`: the bot publishes it and answers on the issue. The names, the issues, `maola.toml` and every refusal: [publish](docs/publish.md), and the site, <https://franklupo.github.io/zerlatest1>.
 
-1. Make a repository from this one, in an organization of yours.
-2. Copy `zerla.toml.example` to `zerla.toml`, write `name` and `pages`.
-3. Give the bot a token, as the secret `ZERLA_BOT_TOKEN`; on GitHub the token of the workflow is enough.
-4. Serve the branch `pages`.
+## Use it from Maola
 
-Then people publish with an issue and a git tag ([publish](docs/publish.md)), and `maola deps add` reads your
-registry. The first round replaces this README with the README of your registry, written from `zerla.toml`: its
-site, how to publish, how to use it. Once you change it, the bot never writes it again.
+In the `config.toml` of `maola`, the owners whose names come from this registry, a domain or an account of its host:
 
-## Guides
+```toml
+[registries]
+"<owner>" = "https://franklupo.github.io/zerlatest1"
+```
 
-| Guide | For |
-|---|---|
-| [setup](docs/setup.md) | the four steps, host by host: the token and its permissions, the runner, Pages |
-| [configuration](docs/configuration.md) | every key of `zerla.toml`, its default and what it changes |
-| [how it works](docs/how-it-works.md) | the branches, the archives, the downloads, the workflows |
-| [update](docs/update.md) | taking a new version of Zerla into your registry |
-| [publish](docs/publish.md) | the authors: names, the issues, `maola.toml`, what is packed, every refusal and its fix |
+Then add a package to a project:
 
-## License
+```shell
+maola deps add <name>
+```
 
-MIT, Corsinvest Srl.
+Run by [Corsinvest](https://www.corsinvest.it).
+
+Made with [Zerla 0.3.13](https://github.com/maola-lang/zerla).
