@@ -3,14 +3,14 @@
 #
 # The tests of the bot (tests/README.md), on every push and pull request of Zerla. A registry receives this file
 # through update.yml with the other workflows: there it does nothing, since a registry has a zerla.toml. paths: the
-# files the tests read (the bot, the tests, the workflows, the docs they check, the README whose hash the bot lists),
-# so the commits of a registry, which touch packages/ and archives.toml, never start it and never fill the queue of
-# the runner.
+# files the tests read (the bot, the tests, the workflows, the docs they check, the site, the README whose hash the
+# bot lists), so the commits of a registry, which touch packages/ and archives.toml, never start it and never fill the
+# queue of the runner.
 on:
   push:
-    paths: [tools/**, tests/**, .github/**, docs/**, README.md]
+    paths: [tools/**, tests/**, .github/**, docs/**, site/**, README.md]
   pull_request:
-    paths: [tools/**, tests/**, .github/**, docs/**, README.md]
+    paths: [tools/**, tests/**, .github/**, docs/**, site/**, README.md]
 permissions:
   contents: read
 jobs:

@@ -3,6 +3,13 @@
 
 # Changelog
 
+## v0.3.14
+
+- The commands that add a package are written in `[use] commands` of `zerla.toml`, one to ten, each a `label` and a `run` with the placeholders `{name}`, `{version}`, `{pages}` and `{registry}`: a registry is not tied to the command of Maola. Without `[use]`, `maola deps add {name}`, as before. A wrong `[use]` (another shape, an empty text, more lines, another `{...}`, a control or invisible character) is an error of the round that names the key and the value, and the default takes its place (docs/configuration.md, "`[use]`").
+- `config.json` carries the commands, with their placeholders, in `use`, and `pages` in `registry`. The page of a package shows each command filled with the name and the version shown, each with its copy button, where it showed `maola deps add`; the site writes no command of its own.
+- The README of a registry lists the commands in "Use it", `<name>` and `<version>` for the package, `pages` and the name of the registry filled in; the `[registries]` of `maola` only when a command starts with `maola ` (docs/how-it-works.md, "The README of the registry").
+- `tests.yml` also runs for a change of `site/`: `tests/test_use.py` checks that the site writes no command of its own (tests/README.md).
+
 ## v0.3.13
 
 - The round writes the `README.md` of the registry from `zerla.toml`: the title of `[site]` (or `name`), the `tagline`, the link to `pages`, how to publish (the site and `docs/publish.md`), how to use it from Maola (`[registries]` and `maola deps add`), the owner of `[site]` when set, and `Made with Zerla <version>` linking `[update] from`. It does so only while `README.md` is missing or still the README of a released version of Zerla, byte for byte with LF line ends (`TEMPLATE_READMES` of `tools/registry.py`, the sha256 of each); a README the owner changed, the generated one too, is never written again. A registry made from the template kept the README of Zerla, with no link to its own site (docs/how-it-works.md, "The README of the registry").

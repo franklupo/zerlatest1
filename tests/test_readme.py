@@ -123,8 +123,8 @@ class Readme(BotTest):
         text = self.r.readme_of_registry()
         self.assertIn("[registries]", text)
         self.assertIn("maola deps add <name>@<version>", text)
-        self.assertNotIn("—", text)
-        self.assertNotIn("–", text)
+        self.assertNotIn("\u2014", text)
+        self.assertNotIn("\u2013", text)
 
     def test_main_moved_meanwhile(self):
         other = os.path.join(scratch("other-"), "other")
