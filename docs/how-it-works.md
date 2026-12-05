@@ -22,7 +22,7 @@ this repository (main)   packages/<name>/package.toml, versions.toml      <- the
 branch pages             config.json, search.json, index/, downloads/, readme/, policies/, the site
       |
       v
-maola deps add maola/pkg/cli          the site
+maola deps add maola/pkg/cli          the site; the commands of [use] of zerla.toml
 ```
 
 ## The workflows
@@ -122,8 +122,9 @@ A registry made from Zerla starts with the README of Zerla, about Zerla. At the 
 `README.md` of `main`: when it is missing, or its sha256 with LF line ends is one of `TEMPLATE_READMES` of
 `tools/registry.py` (the README of every released version of Zerla, byte for byte), the bot writes the README of the
 registry from `zerla.toml` and pushes it to `main` as its own commit: the title of `[site]` (or `name`), the
-`tagline`, the link to `pages`, how to publish (the site and `docs/publish.md`), how to use it from Maola
-(`[registries]` and `maola deps add`), `Run by` the owner of `[site]` when it has a name, and `Made with Zerla
+`tagline`, the link to `pages`, how to publish (the site and `docs/publish.md`), how to use it (the commands of
+`[use]`, `<name>` and `<version>` for the package, and the `[registries]` of `maola` when a command is of `maola`),
+`Run by` the owner of `[site]` when it has a name, and `Made with Zerla
 <version>` linking `[update] from` (`https://github.com/maola-lang/zerla` by default). Every version is listed, not
 only the one the registry runs: the first merge of Zerla with `--allow-unrelated-histories` keeps the README the
 registry was made from. Any other README is the owner's: the bot never writes it again, the generated one too, so a
@@ -234,6 +235,9 @@ when the other run wrote the same totals, nothing is left to write and the run e
 `readme/<name>.json` says which version `readme/<name>.md` is of: an index that finds the README of an older version
 reads the one of the latest. The commit of `pages` names the commit of `main` it is written from, and a run that
 started from an older `main` does not write over it.
+The install box of a package shows the commands of `[use] commands` of `zerla.toml`, which `config.json` carries
+raw in `use`: the page fills `{name}` and `{version}` with the package and the version shown, `{pages}` and
+`{registry}` with `pages` and `name` of the registry, in one pass. The site writes no command of its own.
 The owner of a package on the page is the owner of its repository. `used_by` of a package lists the packages whose
 latest version depends on it: the highest stable version not yanked, else the highest not yanked, by SemVer
 precedence; an older version of them does not count. A name registered with no version yet is not in `search.json`

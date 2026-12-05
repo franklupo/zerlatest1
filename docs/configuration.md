@@ -94,6 +94,37 @@ Zerla to start from. Edit them for your registry, or delete one to take it off t
 The links to the registry (the icon in the header, "Report this package", the Publish page) need no key: the bot
 writes them from where the registry runs, and the icon is GitHub's only on GitHub.
 
+## `[use]`
+
+How a project adds a package of this registry: the commands the page of each package shows, each with a copy
+button, and the README of the registry lists. Without `[use]`, the command of Maola:
+
+```toml
+[use]
+commands = [
+    { label = "Maola", run = "maola deps add {name}" },
+    { label = "Maola, one version", run = "maola deps add {name}@{version}" },
+]
+```
+
+| Key | Default | What it changes |
+|---|---|---|
+| `commands` | `[{ label = "Maola", run = "maola deps add {name}" }]` | 1 to 10 tables, `label` and `run` each, no other key |
+
+`label` is a text, not empty; `run` a text, not empty, on one line. Neither has a control or invisible character.
+In `run` these placeholders become values, any other `{...}` is refused:
+
+| Placeholder | On the page of a package | In the README |
+|---|---|---|
+| `{name}` | the name of the package | `<name>` |
+| `{version}` | the version shown, the latest unless another is chosen | `<version>` |
+| `{pages}` | `pages` of `[registry]` | `pages` of `[registry]` |
+| `{registry}` | `name` of `[registry]` | `name` of `[registry]` |
+
+A wrong `[use]` is an error of the round, with the key and the value: the job fails, and the page and the README
+show the default until it is fixed. The README shows the `[registries]` of the `config.toml` of `maola` only when a
+command starts with `maola `.
+
 ## `[update]`
 
 | Key | Default | What it changes |

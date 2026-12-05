@@ -36,3 +36,11 @@ description = ""                        # a paragraph under the heading of the h
 owner = { name = "", url = "" }         # who runs the registry, in the footer with its site
 contact = ""                            # an address for the registry, in policies/; default: its issues
 security_contact = ""                   # where a security problem is reported, privately; the Security page asks for it
+
+[use]
+# The commands that add a package, on its page and in the README: 1 to 10, a label and a run each. In run, {name} and
+# {version} are the package and its version, {pages} and {registry} the pages and the name above.
+commands = [
+    { label = "Maola", run = "maola deps add {name}" },
+    { label = "Maola, one version", run = "maola deps add {name}@{version}" },
+]

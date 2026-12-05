@@ -46,7 +46,7 @@ workflows start and stop at once: nothing runs.
 
 The first round writes the `README.md` of the registry from `zerla.toml`, in place of the README of Zerla the template
 brought: the title (or `name`), the `tagline`, the link to `pages`, how to publish ([publish](publish.md)), how to use
-it from Maola (`maola deps add`), the owner of `[site]`, and the version of Zerla with its source (`[update] from`).
+it (the commands of `[use]`, `maola deps add` by default), the owner of `[site]`, and the version of Zerla with its source (`[update] from`).
 It does so only while `README.md` is missing or still the README of a version of Zerla, byte for byte: edit it
 afterwards as you like, and the bot never writes it again. Write your own before the first round, and the bot leaves
 it alone. The same round sets the website of the repository to `pages`, and its description to the `tagline` when

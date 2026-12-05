@@ -103,6 +103,29 @@ class Readme(BotTest):
         self.r.CONFIG["site"] = {"owner": {"name": "Acme", "url": ""}}
         self.assertIn("Run by Acme.", self.r.readme_of_registry())
 
+    def test_the_commands_of_use(self):
+        # Default: the command of Maola, after the [registries] of its config.toml.
+        text = self.r.readme_of_registry()
+        self.assertIn("## Use it\n", text)
+        self.assertIn("Maola:\n\n```shell\nmaola deps add <name>\n```", text)
+        self.assertIn('[registries]\n"<owner>" = "http://pages.test"', text)
+        # Other commands: the placeholders of the package as <name> and <version>, the registry filled in, and no
+        # [registries] of Maola without a command of maola.
+        self.r.CONFIG["use"] = {"commands": [
+            {"label": "Other tool", "run": "tool add {name}@{version} {pages} {registry}"},
+            {"label": "Pinned", "run": "tool pin {name}"}]}
+        text = self.r.readme_of_registry()
+        self.assertIn("Other tool:\n\n```shell\ntool add <name>@<version> http://pages.test acme\n```", text)
+        self.assertIn("Pinned:\n\n```shell\ntool pin <name>\n```", text)
+        self.assertNotIn("[registries]", text)
+        self.assertNotIn("maola deps add", text)
+        self.r.CONFIG["use"]["commands"].append({"label": "Maola", "run": "maola deps add {name}@{version}"})
+        text = self.r.readme_of_registry()
+        self.assertIn("[registries]", text)
+        self.assertIn("maola deps add <name>@<version>", text)
+        self.assertNotIn("\u2014", text)
+        self.assertNotIn("\u2013", text)
+
     def test_main_moved_meanwhile(self):
         other = os.path.join(scratch("other-"), "other")
         run(["git", "clone", "-q", self.origin, other], self.r.ROOT)

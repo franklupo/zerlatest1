@@ -1387,6 +1387,77 @@ def maintainers():
     return [n for n in names if n not in bad]
 
 
+# [use] commands of zerla.toml: the commands that add a package of this registry to a project, shown by the site on
+# the page of each package and by the README of the registry. Without [use], the command of Maola.
+USE_DEFAULT = [{"label": "Maola", "run": "maola deps add {name}"}]
+USE_MOST = 10
+# The placeholders of a command: the name of the package, a version of it, the site and the name of the registry.
+USE_PLACEHOLDERS = ("name", "version", "pages", "registry")
+PLACEHOLDER = re.compile(r"\{(" + "|".join(USE_PLACEHOLDERS) + r")\}")
+
+
+def shown_value(value):
+    # A value of zerla.toml quoted in an error: as Python writes it, at most 80 characters.
+    text = repr(value)
+    return text if len(text) <= 80 else text[:77] + "..."
+
+
+def use_problems(use):
+    # What is wrong in [use] of zerla.toml: one line each, nothing when it is right.
+    if not isinstance(use, dict):
+        return [f"[use] is a table, not {shown_value(use)}"]
+    commands = use.get("commands")
+    if not isinstance(commands, list) or not commands:
+        return [f"`commands` of [use] is a list of 1 to {USE_MOST} tables with `label` and `run`, not "
+                f"{shown_value(commands)}"]
+    if len(commands) > USE_MOST:
+        return [f"`commands` of [use] has {len(commands)} commands, at most {USE_MOST}"]
+    problems = []
+    names = ", ".join(f"{{{p}}}" for p in USE_PLACEHOLDERS[:-1]) + f" and {{{USE_PLACEHOLDERS[-1]}}}"
+    for number, command in enumerate(commands, 1):
+        where = f"`commands` {number} of [use]"
+        if not isinstance(command, dict):
+            problems.append(f"{where} is a table with `label` and `run`, not {shown_value(command)}")
+            continue
+        other = sorted(set(command) - {"label", "run"})
+        if other:
+            problems.append(f"{where} has a key other than `label` and `run`: {', '.join(map(visible, other))}")
+            continue
+        for key in ("label", "run"):
+            value = command.get(key)
+            if not isinstance(value, str) or not value.strip():
+                problems.append(f"`{key}` of {where} is a non-empty text, not {shown_value(value)}")
+            elif key == "run" and ("\n" in value or "\r" in value):
+                problems.append(f"`{key}` of {where} is one line, not {shown_value(value)}")
+            elif mark := hidden_character(value):
+                marks, count = mark
+                what = "a control or invisible character" if count == 1 else "control or invisible characters"
+                problems.append(f"`{key}` of {where} has {what}, {marks}: write it without")
+            elif key == "run" and (bad := re.search(r"\{[^{}]*\}|[{}][^{}\s]*", PLACEHOLDER.sub("", value))):
+                problems.append(f"`{key}` of {where} has {bad[0]}: the placeholders are {names}")
+    return problems
+
+
+def use_commands():
+    # The commands of [use], raw with their placeholders. A wrong [use] is an error of the round, said once, and the
+    # site and the README show the default in its place.
+    if "use" not in CONFIG:
+        return [dict(c) for c in USE_DEFAULT]
+    problems = use_problems(CONFIG["use"])
+    for problem in problems:
+        line = "zerla.toml: " + problem
+        if line not in ERRORS:
+            ERRORS.append(line)
+    if problems:
+        return [dict(c) for c in USE_DEFAULT]
+    return [{"label": c["label"], "run": c["run"]} for c in CONFIG["use"]["commands"]]
+
+
+def fill_command(run, values):
+    # A command with its placeholders filled, in one pass: a value that holds a placeholder stays as it is.
+    return PLACEHOLDER.sub(lambda m: values.get(m[1], m[0]), run)
+
+
 def bot_login():
     if "login" not in BOT:
         try:
@@ -2687,7 +2758,7 @@ def text_hash(data):
 
 
 def readme_of_registry():
-    # The README of the registry, from zerla.toml: its name, its site, how to publish, how to use it from Maola, who
+    # The README of the registry, from zerla.toml: its name, its site, how to publish, the commands of [use], who
     # runs it, and the version of Zerla it was made with.
     site = CONFIG.get("site", {})
     title = site.get("title") or CONFIG["registry"]["name"]
@@ -2703,12 +2774,21 @@ def readme_of_registry():
               "Register the name once with an issue `register <name>` of this repository, then tag each version, "
               "`v1.2.0`: the bot publishes it and answers on the issue. The names, the issues, `maola.toml` and every "
               f"refusal: [publish](docs/publish.md), and the site, <{PAGES}>.", "",
-              "## Use it from Maola", "",
-              "In the `config.toml` of `maola`, the owners whose names come from this registry, a domain or an account "
-              "of its host:", "",
-              "```toml", "[registries]", f'"<owner>" = "{PAGES}"', "```", "",
-              "Then add a package to a project:", "",
-              "```shell", "maola deps add <name>", "```", ""]
+              "## Use it", ""]
+    # [use] of zerla.toml: <name> and <version> stand for the package and its version, the site and the name of the
+    # registry are filled in. The [registries] of maola only when a command is of maola.
+    commands = use_commands()
+    values = {"name": "<name>", "version": "<version>", "pages": PAGES, "registry": CONFIG["registry"]["name"]}
+    maola = any(c["run"].startswith("maola ") for c in commands)
+    if maola:
+        lines += ["In the `config.toml` of `maola`, the owners whose names come from this registry, a domain or an "
+                  "account of its host:", "",
+                  "```toml", "[registries]", f'"<owner>" = "{PAGES}"', "```", ""]
+    lines += [("Then add" if maola else "Add") + " a package to a project, `<name>` its name"
+              + (", `<version>` one of its versions" if any("{version}" in c["run"] for c in commands) else "") + ":",
+              ""]
+    for command in commands:
+        lines += [f"{command['label']}:", "", "```shell", fill_command(command["run"], values), "```", ""]
     if owner.get("name"):
         lines += [f"Run by [{owner['name']}]({owner['url']})." if owner.get("url") else f"Run by {owner['name']}.", ""]
     lines += [f"Made with [Zerla{' ' + version if version else ''}]({source}).", ""]
@@ -2996,7 +3076,10 @@ def index():
         json.dump({"format": 1, "name": CONFIG["registry"]["name"], "index": pages + "/index/", "search": pages + "/search.json",
                    # For the site: where the registry lives, and [site] of zerla.toml.
                    "registry": {"repository": f"{FORGE}/{ORG}/{REGISTRY}", "path": f"{ORG}/{REGISTRY}",
-                                "issues": f"{FORGE}/{ORG}/{REGISTRY}/issues/new", "official": OFFICIAL},
+                                "issues": f"{FORGE}/{ORG}/{REGISTRY}/issues/new", "official": OFFICIAL,
+                                "pages": pages},
+                   # [use] of zerla.toml: the commands, with their placeholders; the site fills them.
+                   "use": {"commands": use_commands()},
                    "site": site_config(site), "zerla": zerla_version()}, f, indent=1)
     with open(os.path.join(site, "search.json"), "w", newline="\n") as f:
         # registered: the names with no version yet, out of the search; the page of each says so.
