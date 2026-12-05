@@ -2655,8 +2655,112 @@ def write_stats(work, by_package, today):
 def zerla_version():
     # The version of Zerla this registry runs: the newest section of CHANGELOG.md, shown in the footer of the site.
     path = os.path.join(ROOT, "CHANGELOG.md")
-    found = re.search(r"^## v(\d+\.\d+\.\d+)", open(path, encoding="utf-8").read(), re.M) if os.path.exists(path) else None
+    if not os.path.exists(path):
+        return ""
+    with open(path, encoding="utf-8") as f:
+        found = re.search(r"^## v(\d+\.\d+\.\d+)", f.read(), re.M)
     return found[1] if found else ""
+
+
+# The README.md of the template, as each version of Zerla shipped it: the sha256 of its text with LF line ends
+# (text_hash). A registry made from the template starts with one of them; the round replaces it with the README of
+# the registry (registry_readme). Every version is listed, not only the one this registry runs: the first merge of
+# Zerla with --allow-unrelated-histories keeps the README the registry was made from (README.md merge=ours). A README
+# the owner changed is none of these, and the bot never touches it again. A version of Zerla that changes README.md
+# adds its hash here: tests/test_readme.py checks that the current one is listed.
+TEMPLATE_READMES = {
+    "2b7adf3a25ea3000a3f7efabe3ad93cb78db504796c98a108ca70c86e8796c24",  # v0.1.0
+    "1ce7124827438eb55adc9b2097a466535fe63d2cb31dca11b389802db456ed0a",  # v0.2.0, v0.2.1
+    "b2179a520216eac807525b56a7553bb5ceca360bb8674ed058e6d22e6b1f3047",  # v0.3.0, v0.3.1
+    "79ae8daacf06d74e0be52360f4a8aee583be82bd14fda2cf2dced60d474b12db",  # v0.3.3
+    "233c8d75ee1b841a8ec209bd1eab3bbe81cb4f1905e957aeab57ff63a131946f",  # v0.3.4 to v0.3.10
+    "6f15009c4939f97b46bef1c95672622f3304158fd12f80b22582e3b3a28717cc",  # v0.3.11
+    "27f7e5e4b4d586796917bd245aa59a2f4ad84dfd97fb9ee1e3ac1b3cf8147af5",  # v0.3.12
+    "2061b13f3017ec1c3b5e0f4ea82c8867b229c1dbf4ec26bf88040f81eb61d0d3",  # v0.3.13
+}
+ZERLA_SOURCE = "https://github.com/maola-lang/zerla"
+
+
+def text_hash(data):
+    # The sha256 of a text whatever its line ends: a clone on Windows may hold CRLF.
+    return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
+
+
+def readme_of_registry():
+    # The README of the registry, from zerla.toml: its name, its site, how to publish, how to use it from Maola, who
+    # runs it, and the version of Zerla it was made with.
+    site = CONFIG.get("site", {})
+    title = site.get("title") or CONFIG["registry"]["name"]
+    owner = site.get("owner", {})
+    version = zerla_version()
+    source = CONFIG.get("update", {}).get("from") or ZERLA_SOURCE
+    lines = [f"# {title}", ""]  # no SPDX header: the README belongs to the owner of the registry, not to Zerla
+    if site.get("tagline"):
+        lines += [site["tagline"], ""]
+    lines += [f"A registry of packages for [Maola](https://github.com/maola-lang/maola). The packages, their versions "
+              f"and their documentation: <{PAGES}>.", "",
+              "## Publish a package", "",
+              "Register the name once with an issue `register <name>` of this repository, then tag each version, "
+              "`v1.2.0`: the bot publishes it and answers on the issue. The names, the issues, `maola.toml` and every "
+              f"refusal: [publish](docs/publish.md), and the site, <{PAGES}>.", "",
+              "## Use it from Maola", "",
+              "In the `config.toml` of `maola`, the owners whose names come from this registry, a domain or an account "
+              "of its host:", "",
+              "```toml", "[registries]", f'"<owner>" = "{PAGES}"', "```", "",
+              "Then add a package to a project:", "",
+              "```shell", "maola deps add <name>", "```", ""]
+    if owner.get("name"):
+        lines += [f"Run by [{owner['name']}]({owner['url']})." if owner.get("url") else f"Run by {owner['name']}.", ""]
+    lines += [f"Made with [Zerla{' ' + version if version else ''}]({source}).", ""]
+    return "\n".join(lines)
+
+
+def registry_readme():
+    # The round writes the README of the registry when main has none, or still the README of the template
+    # (TEMPLATE_READMES): once written, or once the owner changed it, the bot never writes it again. A push that main
+    # refuses (another run moved it) leaves it to the next round. True when it was written.
+    path = os.path.join(ROOT, "README.md")
+    if os.path.lexists(path):
+        if not os.path.isfile(path) or os.path.islink(path):
+            return False
+        with open(path, "rb") as f:
+            if text_hash(f.read()) not in TEMPLATE_READMES:
+                return False
+    write_file(path, readme_of_registry())
+    git("add", "README.md")
+    git("-c", "user.name=zerla-bot", "-c", "user.email=zerla-bot@localhost", "commit", "-q", "-m",
+        "The README of the registry, from zerla.toml")
+    if subprocess.run(["git", "push", "-q", "origin", "HEAD:main"], cwd=ROOT, capture_output=True,
+                      timeout=GIT_TIMEOUT).returncode != 0:
+        git("reset", "-q", "--hard", "HEAD~1")
+        print("the README of the registry is written by the next round: main moved")
+        return False
+    print("the README of the registry is written")
+    return True
+
+
+def repository_fields():
+    # The repository of the registry links its site: its website (homepage on GitHub) is pages when it differs, and
+    # its description, when empty, the tagline. A token that may not change the repository (403, the token of a
+    # workflow on GitHub) or does not see it (404) is not an error of the round: it is said, and the round goes on.
+    info = api("GET", f"/repos/{ORG}/{REGISTRY}") or {}
+    key = "homepage" if GITHUB else "website"
+    change = {}
+    if (info.get(key) or "").rstrip("/") != PAGES:
+        change[key] = PAGES
+    tagline = CONFIG.get("site", {}).get("tagline", "")
+    if tagline and not (info.get("description") or "").strip():
+        change["description"] = tagline
+    if not change:
+        return
+    try:
+        api("PATCH", f"/repos/{ORG}/{REGISTRY}", change)
+    except HostError as error:
+        if error.code not in (403, 404):
+            raise
+        print(f"note: the {' and the '.join(change)} of the repository are not set, the token may not: {error}")
+        return
+    print(f"the {' and the '.join(change)} of the repository are set")
 
 
 def site_config(site):
@@ -3503,6 +3607,14 @@ if __name__ == "__main__":
     elif command == "scan":
         # First what a cancelled run or round left: a request not told what main holds for it.
         close_published()
+        try:
+            registry_readme()
+        except Exception as error:
+            ERRORS.append(f"the README of the registry is not written: {failure(error)}")
+        try:
+            repository_fields()
+        except Exception as error:
+            ERRORS.append(f"the website of the repository is not set: {failure(error)}")
         result = scan(sys.argv[2] if len(sys.argv) > 2 else None)
         published = result["published"]
         print("\n".join(published + result["refused"] + result["unreadable"]))

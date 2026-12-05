@@ -51,15 +51,16 @@ version `2022-11-28`; anywhere else the API of Forgejo and Gitea (`/api/v1`). Wh
 | a reopen | the timeline type `reopen` | the timeline event `reopened` |
 | who writes to a repository | the collaborators, else the owner or a team that writes to it | the permission of the collaborator; when GitHub does not show it (the bot does not write to the repository), the owner only |
 | the account of the bot | `GET /user` | `GET /user`; with the token of the workflow, `github-actions[bot]` |
+| the site of the registry repository | `website` | `homepage` |
 | the archives | of the organization | of the organization, or of a user account (`/user/repos`, with the token of that user) |
 | a rate limit | not waited | 403 or 429 with `Retry-After`, or `x-ratelimit-remaining` 0 and `x-ratelimit-reset`: the call waits what the host says, at most 300 seconds and 3 times, a write too (GitHub refused it before doing anything); a longer wait fails the call, and the next round tries again |
 
 | Workflow | When | What |
 |---|---|---|
 | `request.yml` | an issue is opened or reopened | `register <name>` or `version <name>`: publishes, answers on the issue what this run decided, closes it unless it refused or failed something new; then the site, when `main` changed and no newer request waits to run. Any other issue is for the maintainers: the bot says nothing |
-| `scan.yml` | every 30 minutes, a push that changes `zerla.toml`, `archives.toml`, `site/`, `tools/` or `policies/`, or by hand | the round of the tags: every new tag of a registered package becomes a version, at most 10 a package a round, one commit a package; then the site again |
+| `scan.yml` | every 30 minutes, a push that changes `zerla.toml`, `archives.toml`, `site/`, `tools/` or `policies/`, or by hand | the round of the tags: first the README of the registry and the website of its repository (below, "The README of the registry"), then every new tag of a registered package becomes a version, at most 10 a package a round, one commit a package; then the site again |
 | `stats.yml` | every night at 02:17 UTC, or by hand | the downloads of the day on the branch `stats`, then the index |
-| `tests.yml` | a push or a pull request that changes `tools/`, `tests/`, `.github/` or `docs/` | the tests of the bot (`tests/README.md`) on the repository of Zerla; the data commits of a registry never start it, and in a registry, which has a `zerla.toml`, it ends at once and does nothing |
+| `tests.yml` | a push or a pull request that changes `tools/`, `tests/`, `.github/`, `docs/` or `README.md` | the tests of the bot (`tests/README.md`) on the repository of Zerla; the data commits of a registry never start it, and in a registry, which has a `zerla.toml`, it ends at once and does nothing |
 
 A job fails only when the bot or the host failed: a refusal is an answer, and its job ends well.
 
@@ -100,6 +101,7 @@ every tag, and reconciles every request at its start.
 | Where | What |
 |---|---|
 | `zerla.toml` | the configuration: the only file to write |
+| `README.md` | the README of the registry: written by the round from `zerla.toml` while it is the one of Zerla, then the registry's own (below) |
 | `packages/<name>/package.toml` | the name, its repository (renamed, the bot writes the new address: it follows the id), the id the host gives it, its folder, its owner (the owner of the repository: the round writes it when it differs), the archive of its zips |
 | `packages/<name>/versions.toml` | every version: tag, commit, `hash`, the zip and its `sha256`, date, dependencies, whether its README shows; the tags refused, with their commit, reason and the dependency they wait for; the tags failed, with their reason and tries |
 | `archives.toml` | the archives that take nothing more |
@@ -113,6 +115,29 @@ every tag, and reconciles every request at its start.
 | `main` | the registry and the bot | yes |
 | `stats` | the downloads per day, the last 90 days | yes: a commit a night |
 | `pages` | what the site and `maola` read | no: written again every time |
+
+### The README of the registry
+
+A registry made from Zerla starts with the README of Zerla, about Zerla. At the start of each round the bot reads
+`README.md` of `main`: when it is missing, or its sha256 with LF line ends is one of `TEMPLATE_READMES` of
+`tools/registry.py` (the README of every released version of Zerla, byte for byte), the bot writes the README of the
+registry from `zerla.toml` and pushes it to `main` as its own commit: the title of `[site]` (or `name`), the
+`tagline`, the link to `pages`, how to publish (the site and `docs/publish.md`), how to use it from Maola
+(`[registries]` and `maola deps add`), `Run by` the owner of `[site]` when it has a name, and `Made with Zerla
+<version>` linking `[update] from` (`https://github.com/maola-lang/zerla` by default). Every version is listed, not
+only the one the registry runs: the first merge of Zerla with `--allow-unrelated-histories` keeps the README the
+registry was made from. Any other README is the owner's: the bot never writes it again, the generated one too, so a
+change of `zerla.toml` later does not reach it. A push that `main` refuses leaves it to the next round. A version of
+Zerla that changes its `README.md` adds the hash to the list (`tests/test_readme.py` checks it).
+
+`update.yml` never brings the README of Zerla back: `.gitattributes` has `README.md merge=ours`, and `update` adds the
+line when it is missing and sets the driver (`merge.ours.driver true`) before it merges. A README the registry never
+changed is not in conflict, and takes the README of the new version, which the next round replaces.
+
+The same round sets the website of the repository (`website` on Forgejo and Gitea, `homepage` on GitHub, with
+`PATCH /repos/<owner>/<registry>`) to `pages` when it differs, and its description to the `tagline` when it is empty.
+A 403 or a 404 (a token that may not change the repository, as the token of a workflow on GitHub) is said in the log,
+and the round goes on; any other failure is an error of the round, after its work.
 
 ### Reserved names
 

@@ -50,13 +50,13 @@ class Workflows(BotTest):
         # v0.3.12: the data commits of a registry started the tests at each one, and filled the queue of the runner.
         wf = workflow("tests")
         on = wf[wf.index("\non:"):wf.index("\npermissions:")]
-        paths = '[tools/**, tests/**, .github/**, docs/**]'
+        paths = '[tools/**, tests/**, .github/**, docs/**, README.md]'
         self.assertEqual(on.count(f"paths: {paths}"), 2, on)
         self.assertIn("push:\n    paths:", on)
         self.assertIn("pull_request:\n    paths:", on)
         self.assertIn("[ ! -f zerla.toml ] || {", wf, "a registry still ends at once")
         # every file the suite reads from Zerla is under those paths
-        read = {"tools", "tests", ".github", "docs"}
+        read = {"tools", "tests", ".github", "docs", "README.md"}
         for name in os.listdir(os.path.dirname(__file__)):
             if name.endswith(".py"):
                 with open(os.path.join(os.path.dirname(__file__), name), encoding="utf-8") as f:
