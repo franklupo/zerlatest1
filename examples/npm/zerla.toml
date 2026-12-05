@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Corsinvest Srl
+#
+# A registry of JavaScript packages: each package a folder with a package.json. Only the fields written are read: the
+# dependencies of a package.json name packages of npm, not of this registry, so they are not mapped.
+
+[registry]
+name = "my-packages"
+pages = "https://packages.example.org"
+language = { name = "JavaScript", url = "https://developer.mozilla.org/docs/Web/JavaScript" }
+
+[manifest]
+file = "package.json"           # format json, from the extension
+
+[manifest.fields]
+name = "name"
+version = "version"
+license = "license"
+description = "description"
+keywords = "keywords"
+homepage = "homepage"
+repository = "repository.url"   # "repository": { "type": "git", "url": "https://..." }
+
+[use]
+commands = [
+    { label = "npm", run = "npm install {name}@{version}" },
+]
