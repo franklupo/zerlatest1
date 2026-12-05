@@ -3,7 +3,11 @@
 #
 # [use] commands of zerla.toml: the commands that add a package of the registry to a project, with placeholders.
 # Read and checked by the bot; a bad value is an error of the round, and the site and the README keep the default.
-from support.bot import BotTest
+import json, os
+
+from support import REPO
+from support.bot import BotTest, add_site
+from support.gitkit import sh
 
 DEFAULT = [{"label": "Maola", "run": "maola deps add {name}"}]
 
@@ -82,3 +86,24 @@ class UseCommands(BotTest):
         self.assertEqual(fill("add {name}@{version} {pages} {registry}", {"name": "{version}", "version": "1.0.0",
                                                                         "pages": "P", "registry": "R"}),
                          "add {version}@1.0.0 P R")
+
+
+class UseOnTheSite(BotTest):
+    def test_config_json_carries_the_commands(self):
+        origin, (r,) = self.bots(1)
+        self.route_registry(origin)
+        add_site(r.ROOT)
+        r.downloads = lambda: {}
+        good = [{"label": "Other", "run": "tool add {name}@{version} --from {pages}"}]
+        r.CONFIG["use"] = {"commands": good}
+        r.index()
+        config = json.loads(sh("git", "show", "pages:config.json", cwd=origin))
+        self.assertEqual(config["use"], {"commands": good})
+        self.assertEqual(config["registry"]["pages"], "http://pages.test")
+        self.assertEqual(r.ERRORS, [])
+
+    def test_the_site_has_no_command_of_its_own(self):
+        # The commands come from config.json: the site writes none.
+        for name in ("app.js", "index.html"):
+            with open(os.path.join(REPO, "site", name), encoding="utf-8") as f:
+                self.assertFalse("deps add" in f.read(), name)

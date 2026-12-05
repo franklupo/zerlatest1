@@ -3067,7 +3067,10 @@ def index():
         json.dump({"format": 1, "name": CONFIG["registry"]["name"], "index": pages + "/index/", "search": pages + "/search.json",
                    # For the site: where the registry lives, and [site] of zerla.toml.
                    "registry": {"repository": f"{FORGE}/{ORG}/{REGISTRY}", "path": f"{ORG}/{REGISTRY}",
-                                "issues": f"{FORGE}/{ORG}/{REGISTRY}/issues/new", "official": OFFICIAL},
+                                "issues": f"{FORGE}/{ORG}/{REGISTRY}/issues/new", "official": OFFICIAL,
+                                "pages": pages},
+                   # [use] of zerla.toml: the commands, with their placeholders; the site fills them.
+                   "use": {"commands": use_commands()},
                    "site": site_config(site), "zerla": zerla_version()}, f, indent=1)
     with open(os.path.join(site, "search.json"), "w", newline="\n") as f:
         # registered: the names with no version yet, out of the search; the page of each says so.
