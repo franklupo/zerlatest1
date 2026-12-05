@@ -2758,7 +2758,7 @@ def text_hash(data):
 
 
 def readme_of_registry():
-    # The README of the registry, from zerla.toml: its name, its site, how to publish, how to use it from Maola, who
+    # The README of the registry, from zerla.toml: its name, its site, how to publish, the commands of [use], who
     # runs it, and the version of Zerla it was made with.
     site = CONFIG.get("site", {})
     title = site.get("title") or CONFIG["registry"]["name"]
@@ -2774,12 +2774,21 @@ def readme_of_registry():
               "Register the name once with an issue `register <name>` of this repository, then tag each version, "
               "`v1.2.0`: the bot publishes it and answers on the issue. The names, the issues, `maola.toml` and every "
               f"refusal: [publish](docs/publish.md), and the site, <{PAGES}>.", "",
-              "## Use it from Maola", "",
-              "In the `config.toml` of `maola`, the owners whose names come from this registry, a domain or an account "
-              "of its host:", "",
-              "```toml", "[registries]", f'"<owner>" = "{PAGES}"', "```", "",
-              "Then add a package to a project:", "",
-              "```shell", "maola deps add <name>", "```", ""]
+              "## Use it", ""]
+    # [use] of zerla.toml: <name> and <version> stand for the package and its version, the site and the name of the
+    # registry are filled in. The [registries] of maola only when a command is of maola.
+    commands = use_commands()
+    values = {"name": "<name>", "version": "<version>", "pages": PAGES, "registry": CONFIG["registry"]["name"]}
+    maola = any(c["run"].startswith("maola ") for c in commands)
+    if maola:
+        lines += ["In the `config.toml` of `maola`, the owners whose names come from this registry, a domain or an "
+                  "account of its host:", "",
+                  "```toml", "[registries]", f'"<owner>" = "{PAGES}"', "```", ""]
+    lines += [("Then add" if maola else "Add") + " a package to a project, `<name>` its name"
+              + (", `<version>` one of its versions" if any("{version}" in c["run"] for c in commands) else "") + ":",
+              ""]
+    for command in commands:
+        lines += [f"{command['label']}:", "", "```shell", fill_command(command["run"], values), "```", ""]
     if owner.get("name"):
         lines += [f"Run by [{owner['name']}]({owner['url']})." if owner.get("url") else f"Run by {owner['name']}.", ""]
     lines += [f"Made with [Zerla{' ' + version if version else ''}]({source}).", ""]
