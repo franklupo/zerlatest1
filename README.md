@@ -17,7 +17,8 @@ The registry of Maola is one of these: `maola-lang/zerla-index`, at <https://zer
 4. Serve the branch `pages`.
 
 Then people publish with an issue and a git tag ([publish](docs/publish.md)), and `maola deps add` reads your
-registry.
+registry. The first round replaces this README with the README of your registry, written from `zerla.toml`: its
+site, how to publish, how to use it. Once you change it, the bot never writes it again.
 
 ## Guides
 

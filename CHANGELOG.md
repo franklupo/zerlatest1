@@ -3,6 +3,13 @@
 
 # Changelog
 
+## v0.3.13
+
+- The round writes the `README.md` of the registry from `zerla.toml`: the title of `[site]` (or `name`), the `tagline`, the link to `pages`, how to publish (the site and `docs/publish.md`), how to use it from Maola (`[registries]` and `maola deps add`), the owner of `[site]` when set, and `Made with Zerla <version>` linking `[update] from`. It does so only while `README.md` is missing or still the README of a released version of Zerla, byte for byte with LF line ends (`TEMPLATE_READMES` of `tools/registry.py`, the sha256 of each); a README the owner changed, the generated one too, is never written again. A registry made from the template kept the README of Zerla, with no link to its own site (docs/how-it-works.md, "The README of the registry").
+- `update.yml` never brings the README of Zerla back over the README of the registry: `README.md merge=ours` of `.gitattributes`, which `update` adds when it is missing (docs/update.md).
+- The round sets the website of the registry repository (`website` on Forgejo and Gitea, `homepage` on GitHub) to `pages` when it differs, and its description to the `tagline` when it is empty. A 403 or a 404 is said in the log and the round goes on: the token of a workflow on GitHub may not change the repository, and the website is written by hand there (docs/setup.md).
+- `tests.yml` also runs for a change of `README.md`: `tests/test_readme.py` checks that its hash is listed (tests/README.md).
+
 ## v0.3.12
 
 - The bot speaks the REST API of GitHub, chosen from the host of the registry: `github.com` and `<name>.ghe.com`, or a GitHub Enterprise Server with `api = "github"` in `[registry]` of `zerla.toml`. Forgejo and Gitea keep `/api/v1` and every call as before. On GitHub: the headers of its API (`Bearer`, `application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`), lists by `per_page` and the `Link` header, the zips to the `upload_url` of a release as bytes and read back by the id of the asset, a 422 `already_exists` for a zip, a release or a label taken by another run read again, the pull requests left out of the issues, labels by name, a reopen from the event `reopened`, the permission of a collaborator instead of teams, a registry of a user account (`/user/repos`), and `github-actions[bot]` as the bot when the token is the one of the workflow (docs/how-it-works.md, "The API of the host").

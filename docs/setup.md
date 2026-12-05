@@ -44,6 +44,15 @@ pages = "https://packages.acme.example" # where the branch "pages" is served
 Every key, its default and what it changes: [configuration](configuration.md). Until this file is on `main`, the
 workflows start and stop at once: nothing runs.
 
+The first round writes the `README.md` of the registry from `zerla.toml`, in place of the README of Zerla the template
+brought: the title (or `name`), the `tagline`, the link to `pages`, how to publish ([publish](publish.md)), how to use
+it from Maola (`maola deps add`), the owner of `[site]`, and the version of Zerla with its source (`[update] from`).
+It does so only while `README.md` is missing or still the README of a version of Zerla, byte for byte: edit it
+afterwards as you like, and the bot never writes it again. Write your own before the first round, and the bot leaves
+it alone. The same round sets the website of the repository to `pages`, and its description to the `tagline` when
+it has none, when the token may change the repository (below): else it says so, and you write them by hand
+(GitHub: the repository, About; Forgejo and Gitea: Settings, Repository).
+
 ## 3. Give the bot a token
 
 The bot pushes to this repository (`main`, `stats`, `pages`), uploads the zips, answers and closes issues, and,
@@ -69,7 +78,7 @@ may own repositories in the organization, leave it out when only people may.
 
    | Scope | For |
    |---|---|
-   | `write:repository` | push the branches, create releases, upload the zips |
+   | `write:repository` | push the branches, create releases, upload the zips; the website and the description of the registry, when the team is Admin of it (else write them by hand) |
    | `write:issue` | answer and close the requests |
    | `write:organization` | optional: create the archive repositories in the organization |
    | `read:user` | the avatar of an owner on the site; the account of the bot, to find its own issue |
@@ -92,6 +101,8 @@ token of the workflow writes them. The workflows take `${{ secrets.ZERLA_BOT_TOK
    changes a workflow fails its push, and a maintainer merges it by hand ([update](update.md)), or the registry
    stores a `ZERLA_BOT_TOKEN` with the permission Workflows.
 3. The answers are written by `github-actions[bot]`.
+4. The token of a workflow may not change the settings of the repository: write its website (`pages`) by hand, in
+   About of the repository. The round tries, is refused, and goes on.
 
 Two limits of the token of a workflow. It may read a repository of a package, but GitHub shows who writes to it only
 to an account that writes to it: a `register` is taken from the owner of the repository (a user account) only, and a
@@ -110,7 +121,7 @@ Forgejo. The token of a workflow cannot write to another repository nor create o
 
    | Permission | Access | For |
    |---|---|---|
-   | Administration | Read and write | optional: create the archive repositories |
+   | Administration | Read and write | optional: create the archive repositories; the website and the description of the registry repository |
    | Contents | Read and write | push `main`, `stats`, `pages`; the releases and the zips |
    | Issues | Read and write | answer, label and close the requests; the issue for the maintainers |
    | Pull requests | Read and write | the pull request of `update.yml` |

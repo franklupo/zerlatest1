@@ -2676,6 +2676,7 @@ TEMPLATE_READMES = {
     "233c8d75ee1b841a8ec209bd1eab3bbe81cb4f1905e957aeab57ff63a131946f",  # v0.3.4 to v0.3.10
     "6f15009c4939f97b46bef1c95672622f3304158fd12f80b22582e3b3a28717cc",  # v0.3.11
     "27f7e5e4b4d586796917bd245aa59a2f4ad84dfd97fb9ee1e3ac1b3cf8147af5",  # v0.3.12
+    "2061b13f3017ec1c3b5e0f4ea82c8867b229c1dbf4ec26bf88040f81eb61d0d3",  # v0.3.13
 }
 ZERLA_SOURCE = "https://github.com/maola-lang/zerla"
 
