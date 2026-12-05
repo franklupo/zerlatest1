@@ -2694,7 +2694,7 @@ def readme_of_registry():
     owner = site.get("owner", {})
     version = zerla_version()
     source = CONFIG.get("update", {}).get("from") or ZERLA_SOURCE
-    lines = ["<!-- SPDX-License-Identifier: MIT -->", "<!-- Copyright (c) 2026 Corsinvest Srl -->", "", f"# {title}", ""]
+    lines = [f"# {title}", ""]  # no SPDX header: the README belongs to the owner of the registry, not to Zerla
     if site.get("tagline"):
         lines += [site["tagline"], ""]
     lines += [f"A registry of packages for [Maola](https://github.com/maola-lang/maola). The packages, their versions "

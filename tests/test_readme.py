@@ -48,7 +48,7 @@ class Readme(BotTest):
     def test_none_is_written(self):
         self.assertTrue(self.r.registry_readme())
         text = self.readme()
-        self.assertTrue(text.startswith("<!-- SPDX-License-Identifier: MIT -->\n"))
+        self.assertTrue(text.startswith("# Acme packages\n"))  # no SPDX header: the README is the owner's
         self.assertIn("# Acme packages\n", text)
         self.assertIn("The packages of Acme", text)
         self.assertIn("<http://pages.test>", text)
