@@ -58,6 +58,7 @@ it to `paths:` of both events.
 |---|---|
 | `test_manifest.py` | `maola.toml`: every problem in one refusal, SPDX, https addresses, invisible characters |
 | `test_manifest_file.py` | `tools/manifest.py`: `[manifest]` of `zerla.toml`, its errors, a TOML or JSON file read in the shape of `maola.toml` |
+| `test_manifest_config.py` | the bot with `[manifest]` and `[registry] language`: the file of a package and its nested packages, the answers that name its places, a wrong `[manifest]` that holds every version, `config.json`, the site |
 | `test_semver.py` | SemVer at its edges, odd addresses |
 | `test_tree.py` | the files of a version: bad paths, nested packages, two paths that are one file |
 | `test_collisions.py` | names, folders and files that collide; the tags of a folder read by another package |
