@@ -9,6 +9,10 @@
 #   index           writes the branch "pages": config.json, search.json, index/<name>.json
 import base64, datetime, hashlib, http.client, io, ipaddress, shutil, json, os, re, socket, ssl, subprocess, sys, tempfile, threading, time, tomllib, unicodedata, urllib.error, urllib.parse, urllib.request, zipfile
 
+# tools/manifest.py, next to this file: the manifest of a package as [manifest] of zerla.toml says.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import manifest as manifests  # noqa: E402
+
 # Where the registry runs: from the workflow (github.server_url, github.repository), the same on GitHub, Forgejo
 # and Gitea; what it is: zerla.toml at the root, the only file to write after the clone.
 FORGE = os.environ["FORGE_URL"].rstrip("/")
@@ -49,6 +53,10 @@ MAX_ARCHIVE = CONFIG.get("packages", {}).get("max_size_mb", 10) * 1024 * 1024  #
 NAME = re.compile(r"^[a-z0-9.-]+\.[a-z]+(/[a-z0-9_]+)+$")
 # The names that only the owner of the registry publishes (maola/pkg/... for Maola), "" for none.
 OFFICIAL = CONFIG["registry"].get("official", "")
+# [manifest] of zerla.toml: the file that makes a folder a package and the place of each field in it; without it, the
+# maola.toml of Maola. A wrong [manifest] is an error of the round, and no version is published until it is fixed:
+# MANIFEST is None then (manifest_config()).
+MANIFEST, MANIFEST_PROBLEMS = manifests.config(CONFIG.get("manifest"))
 # SemVer 2.0, strict and ASCII: numbers without leading zeros, a pre-release of identifiers of 0-9, A-Z, a-z and -,
 # never empty, a numeric one without leading zeros. Always with fullmatch: a $ also takes a text that ends with a
 # newline. Build metadata is refused, with its reason (semver_problem).
@@ -605,9 +613,10 @@ def tree(checkout, commit, directory):
     out = git("ls-tree", "-r", "-l", "-z", commit, "--", prefix.decode() or ".", cwd=checkout, binary=True)
     found, seen, problems, count = [], {}, [], 0
     records = [(meta, raw[len(prefix):]) for meta, _, raw in (r.partition(b"\t") for r in out.split(b"\0") if r)]
-    # A folder with its own maola.toml, at any depth, is another package, as in Cargo: it is left out with everything
-    # inside it, and its tags publish it.
-    nested = {raw[:-len(b"/maola.toml")] for _, raw in records if raw.endswith(b"/maola.toml")}
+    # A folder with its own manifest (maola.toml, or the file of [manifest]), at any depth, is another package, as in
+    # Cargo: it is left out with everything inside it, and its tags publish it.
+    mark = b"/" + MF().encode()
+    nested = {raw[:-len(mark)] for _, raw in records if raw.endswith(mark)}
     for meta, raw in records:
         parts = raw.split(b"/")
         if b"_test_" in parts or any(b"/".join(parts[:i]) in nested for i in range(1, len(parts))):
@@ -714,7 +723,7 @@ def check_dependency(version, dep, req):
 def expect(where, value, kind, what):
     # bool is an int in Python: a table of strings never takes true for a string, nor 1 for true.
     if not isinstance(value, kind) or (kind is not bool and isinstance(value, bool)):
-        raise Refused(f"`{where}` in maola.toml is not {what}")
+        raise Refused(f"`{src(where)}` in {MF()} is not {what}")
 
 
 def strings(where, value):
@@ -758,12 +767,13 @@ def table_of_tables(problems, manifest, section, keys):
     return good
 
 
-PACKAGE_STRINGS = ("name", "version", "maola_version", "description", "license", "homepage", "documentation", "issues")
+PACKAGE_STRINGS = ("name", "version", "maola_version", "description", "license", "homepage", "documentation", "issues",
+                   "repository")
 # A command of [tools]: it goes to the page and to the maola.toml of who copies it, so only the letters of a command.
 COMMAND = re.compile(r"[a-z0-9-]+")
 # The most characters of a value the page shows: a longer one is refused with its field, never cut in silence.
 LONGEST = {"description": 300, "license": 100, "maola_version": 50, "homepage": 300, "documentation": 300,
-           "issues": 300}
+           "issues": 300, "repository": 300}
 MAX_KEYWORDS, KEYWORD_LONGEST = 10, 32
 MAX_AUTHORS, AUTHOR_LONGEST = 20, 200
 # The name of a C library: the folder c/<name>/ of the package, no space (the index joins name, version and license
@@ -850,12 +860,12 @@ def check_license(license):
     if isinstance(license, str) and license:
         why = spdx_problem(license)
         if why:
-            raise Refused(f"`package.license` in maola.toml is not an SPDX expression (`MIT`, `MIT OR Apache-2.0`): {why}")
+            raise Refused(f"`{src('package.license')}` in {MF()} is not an SPDX expression (`MIT`, `MIT OR Apache-2.0`): {why}")
 
 
 # The addresses of [package] the page links: https only. http only for the host of the registry when it is itself
 # http (a registry for tests on a local machine): never an address that runs a script (javascript:) or reads a file.
-URL_FIELDS = ("homepage", "documentation", "issues")
+URL_FIELDS = ("homepage", "documentation", "issues", "repository")
 
 
 def check_url(where, value):
@@ -867,11 +877,11 @@ def check_url(where, value):
         host = parts.hostname
         user = parts.username
     except ValueError:
-        raise Refused(f"`{where}` in maola.toml is not an https:// address") from None
+        raise Refused(f"`{src(where)}` in {MF()} is not an https:// address") from None
     local = parts.scheme == "http" and FORGE.startswith("http://") and host == HOST
     if (re.search(r"[\s\x00-\x1f\x7f]", value) or not host or user is not None
             or (parts.scheme != "https" and not local)):
-        raise Refused(f"`{where}` in maola.toml is not an https:// address")
+        raise Refused(f"`{src(where)}` in {MF()} is not an https:// address")
     # A host in another script, or with a dot of another width (U+FF0E), reads as another host on the page: the
     # host is ASCII, an international name written as punycode (xn--).
     if not host.isascii():
@@ -879,16 +889,16 @@ def check_url(where, value):
             hint = f": write `{host.encode('idna').decode('ascii')}`"
         except UnicodeError:
             hint = ": write it as punycode, `xn--...`"
-        raise Refused(f"`{where}` in maola.toml has a host that is not ASCII{hint}")
+        raise Refused(f"`{src(where)}` in {MF()} has a host that is not ASCII{hint}")
     # An IP address is no name of a site: IPv4 (127.0.0.1, and the short and hex forms a browser reads, 127.1,
     # 0x7f000001: a last label of digits, as no top level domain is) and IPv6 ([::1]).
     if host != HOST and (":" in host or re.fullmatch(r"[0-9]+|0x[0-9a-f]*", host.rsplit(".", 1)[-1])):
-        raise Refused(f"`{where}` in maola.toml is an IP address: write the name of the site")
+        raise Refused(f"`{src(where)}` in {MF()} is an IP address: write the name of the site")
 
 
 def at_most(where, text, most):
     if isinstance(text, str) and len(text) > most:
-        raise Refused(f"`{where}` in maola.toml is over {most} characters")
+        raise Refused(f"`{src(where)}` in {MF()} is over {most} characters")
 
 
 def check_lengths(problems, package):
@@ -898,7 +908,7 @@ def check_lengths(problems, package):
     keywords = package.get("keywords", [])
     if isinstance(keywords, list):
         if len(keywords) > MAX_KEYWORDS:
-            problems.append(Refused(f"`package.keywords` in maola.toml has {len(keywords)} keywords, the most is "
+            problems.append(Refused(f"`{src('package.keywords')}` in {MF()} has {len(keywords)} keywords, the most is "
                                     f"{MAX_KEYWORDS}"))
         if any(isinstance(k, str) and len(k) > KEYWORD_LONGEST for k in keywords):
             problems.check(at_most, "package.keywords", max((k for k in keywords if isinstance(k, str)), key=len),
@@ -906,7 +916,7 @@ def check_lengths(problems, package):
     authors = package.get("authors", [])
     if isinstance(authors, list):
         if len(authors) > MAX_AUTHORS:
-            problems.append(Refused(f"`package.authors` in maola.toml has {len(authors)} authors, the most is "
+            problems.append(Refused(f"`{src('package.authors')}` in {MF()} has {len(authors)} authors, the most is "
                                     f"{MAX_AUTHORS}"))
         names = [a.get("name", "") if isinstance(a, dict) else a for a in authors]
         if any(isinstance(n, str) and len(n) > AUTHOR_LONGEST for n in names):
@@ -924,16 +934,16 @@ def check_names(problems, sections, c_libraries):
     for section, entries in sections.items():
         for dep, value in entries.items():
             if not valid_name(dep) and not (section == "dev-dependencies" and LOCAL_NAME.fullmatch(dep)):
-                problems.append(Refused(f"`{visible(dep)}` in [{section}] is not a name of a package"))
+                problems.append(Refused(f"`{visible(dep)}` in [{src(section)}] is not a name of a package"))
             version = value if isinstance(value, str) else value.get("version", "")
             if re.search(r"\s", version):
-                problems.append(Refused(f"the version of `{visible(dep)}` in [{section}] has a space"))
+                problems.append(Refused(f"the version of `{visible(dep)}` in [{src(section)}] has a space"))
     for lib, value in c_libraries.items():
         if not C_NAME.fullmatch(lib):
-            problems.append(Refused(f"`{visible(lib)}` in [c-dependencies] is not a name of a C library: A-Z, a-z, 0-9, _, ., + "
+            problems.append(Refused(f"`{visible(lib)}` in [{src('c-dependencies')}] is not a name of a C library: A-Z, a-z, 0-9, _, ., + "
                                     f"and -"))
         if re.search(r"\s", value.get("version", "")):
-            problems.append(Refused(f"the version of `{visible(lib)}` in [c-dependencies] has a space"))
+            problems.append(Refused(f"the version of `{visible(lib)}` in [{src('c-dependencies')}] has a space"))
 
 
 # The categories of Unicode no value of maola.toml shows: controls (Cc), format characters (Cf: the marks that turn
@@ -1003,7 +1013,7 @@ def check_characters(problems, manifest, package, sections, c_libraries):
         if mark:
             marks, count = mark
             what = "a control or invisible character" if count == 1 else "control or invisible characters"
-            problems.append(Refused(f"`{visible(where)}` in maola.toml has {what}, {marks}: write it without"))
+            problems.append(Refused(f"`{visible(src(where))}` in {MF()} has {what}, {marks}: write it without"))
 
 
 def check_manifest(manifest):
@@ -1012,7 +1022,7 @@ def check_manifest(manifest):
     # them all. Returns the problems and the sections of dependencies whose entries have the right shape.
     problems = Problems()
     if "package" not in manifest:
-        raise Refused("maola.toml has no [package] section")
+        raise Refused(f"{MF()} has no [package] section")
     package = manifest["package"]
     expect("package", package, dict, "a table")
     for key in PACKAGE_STRINGS:
@@ -1047,7 +1057,7 @@ def check_manifest(manifest):
     table_of_tables(problems, manifest, "dev-tools", ("package",))
     for command in table_of_tables(problems, manifest, "tools", ("package", "type")):
         if not COMMAND.fullmatch(command):
-            problems.append(Refused(f"the command `{command}` of [tools] has other characters than a-z, 0-9 and -"))
+            problems.append(Refused(f"the command `{command}` of [{src('tools')}] has other characters than a-z, 0-9 and -"))
     problems.check(check_license, package.get("license"))
     for key in URL_FIELDS:
         problems.check(check_url, f"package.{key}", package.get(key))
@@ -1063,11 +1073,11 @@ def check(name, version, manifest, data):
     problems, sections = check_manifest(manifest)
     package = manifest["package"]
     if "name" not in package:
-        problems.append(Refused("maola.toml has no `name` in [package]"))
+        problems.append(Refused(manifest_in_use().missing("name")))
     elif package["name"] != name:
-        problems.append(Refused(f"maola.toml names `{package['name']}`, the registry has `{name}`"))
+        problems.append(Refused(f"{MF()} names `{package['name']}`, the registry has `{name}`"))
     if package.get("version") != version:
-        problems.append(Refused(f"the tag says {version}, maola.toml says {package.get('version', 'nothing')}"))
+        problems.append(Refused(f"the tag says {version}, {MF()} says {package.get('version', 'nothing')}"))
     if package.get("publish") is False:
         problems.append(Refused(f"{name} says publish = false"))
     if "patch" in manifest:
@@ -1451,6 +1461,77 @@ def use_commands():
     if problems:
         return [dict(c) for c in USE_DEFAULT]
     return [{"label": c["label"], "run": c["run"]} for c in CONFIG["use"]["commands"]]
+
+
+def manifest_summary():
+    # The manifest of the registry for config.json: its file, its format and the fields the bot reads, so the site
+    # shows only what a package can have.
+    found = manifest_config() or manifests.Manifest()
+    return {"file": found.file, "format": found.format, "fields": sorted(found.fields)}
+
+
+def config_errors(problems):
+    # Problems of zerla.toml: errors of the round, each said once.
+    for problem in problems:
+        line = "zerla.toml: " + problem
+        if line not in ERRORS:
+            ERRORS.append(line)
+
+
+def manifest_config():
+    # [manifest] of zerla.toml, or None when it is wrong: its problems are errors of the round, and no version is
+    # published until it is fixed (publish() waits): the bot never guesses the file of a package.
+    config_errors(MANIFEST_PROBLEMS)
+    return MANIFEST
+
+
+def manifest_in_use():
+    # The manifest the checks and the answers name: [manifest], or maola.toml when it is wrong.
+    return MANIFEST or manifests.Manifest()
+
+
+def MF():
+    # The file that makes a folder a package, as the answers name it.
+    return manifest_in_use().file
+
+
+def src(where):
+    # A place of maola.toml (`package.license`) as the place of the manifest of the registry (`license`).
+    return manifest_in_use().source(where)
+
+
+# [registry] language of zerla.toml: the language of the packages, named by the README of the registry and the site.
+LANGUAGE_DEFAULT = {"name": "Maola", "url": "https://github.com/maola-lang/maola"}
+
+
+def language_problems(value):
+    if not isinstance(value, dict):
+        return [f"`language` of [registry] is a table with `name` and `url`, not {shown_value(value)}"]
+    problems = []
+    other = sorted(set(value) - {"name", "url"})
+    if other:
+        problems.append(f"`language` of [registry] has a key other than `name` and `url`: {', '.join(map(visible, other))}")
+    name = value.get("name")
+    if not isinstance(name, str) or not name.strip() or hidden_character(name) or len(name) > 50:
+        problems.append(f"`name` of `language` of [registry] is a text of one line, at most 50 characters, not "
+                        f"{shown_value(name)}")
+    url = value.get("url")
+    if (not isinstance(url, str) or not url.startswith("https://") or re.search(r"[\s\x00-\x1f\x7f]", url)
+            or len(url) > 300):
+        problems.append(f"`url` of `language` of [registry] is an https:// address, not {shown_value(url)}")
+    return problems
+
+
+def language():
+    # The language of the packages: [registry] language, or Maola. A wrong one is an error of the round, and Maola
+    # takes its place.
+    if "language" not in CONFIG["registry"]:
+        return dict(LANGUAGE_DEFAULT)
+    problems = language_problems(CONFIG["registry"]["language"])
+    config_errors(problems)
+    if problems:
+        return dict(LANGUAGE_DEFAULT)
+    return {"name": CONFIG["registry"]["language"]["name"], "url": CONFIG["registry"]["language"]["url"]}
 
 
 def fill_command(run, values):
@@ -1881,12 +1962,14 @@ def readme_state(readme):
 
 
 def read_manifest(files):
-    if "maola.toml" not in files:
-        raise Refused("the folder of the package has no maola.toml")
+    # The manifest of the version, [manifest] of zerla.toml, in the shape of maola.toml (tools/manifest.py).
+    found = manifest_in_use()
+    if found.file not in files:
+        raise Refused(f"the folder of the package has no {found.file}")
     try:
-        return nfc(tomllib.loads(files["maola.toml"].decode("utf-8")))
-    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
-        raise Refused(f"maola.toml cannot be read: {error}")
+        return nfc(found.read(files[found.file]))
+    except manifests.Unreadable as error:
+        raise Refused(str(error)) from None
 
 
 def nfc(value):
@@ -2218,6 +2301,10 @@ def read_tag(checkout, package, directory, name, tag, version):
 def publish(name, package, directory, tag, version, seen, result):
     versions, refusals, failures = versions_state(name)
     try:
+        if manifest_config() is None:
+            # A wrong [manifest] of zerla.toml is the registry's, never the author's: the tag waits, nothing is
+            # written for it, and the round after the fix publishes it.
+            raise ArchiveWait("[manifest] of zerla.toml is wrong")
         problem = semver_problem(version)
         if problem:
             raise Refused(problem)
@@ -2250,8 +2337,8 @@ def publish(name, package, directory, tag, version, seen, result):
     except Unreadable as error:
         failed(name, tag, version, seen, str(error), result, counts=True)
     except ArchiveWait as wait:
-        # Not the author's, not an error of the job: the maintainers have their issue, and the round publishes it
-        # once the archive exists. Nothing is written for the tag, and no try is counted.
+        # Not the author's: the maintainers have their issue (or, for a wrong [manifest], the error of the round),
+        # and the round publishes it once the archive exists. Nothing is written for the tag, and no try is counted.
         result["waiting"].append(f"{name} {version}")
         print(f"{name} {version} waits: {wait}")
     except Exception as error:
@@ -2278,6 +2365,8 @@ def version_entry(tag, commit, files_hash, url, kept, date, manifest, files):
         # [build] targets of maola.toml; empty when the key is not there: every target (pacchetti.md).
         "targets": manifest.get("build", {}).get("targets", []),
         "readme": readme_state(files.get("README.md")),
+        # The repository the manifest names, when it names one: the registered repository stays the source.
+        **({"repository": package["repository"]} if package.get("repository") else {}),
         **about(manifest, files),
     }
 
@@ -2747,7 +2836,8 @@ TEMPLATE_READMES = {
     "233c8d75ee1b841a8ec209bd1eab3bbe81cb4f1905e957aeab57ff63a131946f",  # v0.3.4 to v0.3.10
     "6f15009c4939f97b46bef1c95672622f3304158fd12f80b22582e3b3a28717cc",  # v0.3.11
     "27f7e5e4b4d586796917bd245aa59a2f4ad84dfd97fb9ee1e3ac1b3cf8147af5",  # v0.3.12
-    "2061b13f3017ec1c3b5e0f4ea82c8867b229c1dbf4ec26bf88040f81eb61d0d3",  # v0.3.13
+    "2061b13f3017ec1c3b5e0f4ea82c8867b229c1dbf4ec26bf88040f81eb61d0d3",  # v0.3.13, v0.3.14
+    "4d55af88512c14f0624cbd1b428075f7d8d9d07101b8b6184fbe3f377ef4f2b1",  # v0.3.15
 }
 ZERLA_SOURCE = "https://github.com/maola-lang/zerla"
 
@@ -2768,12 +2858,13 @@ def readme_of_registry():
     lines = [f"# {title}", ""]  # no SPDX header: the README belongs to the owner of the registry, not to Zerla
     if site.get("tagline"):
         lines += [site["tagline"], ""]
-    lines += [f"A registry of packages for [Maola](https://github.com/maola-lang/maola). The packages, their versions "
+    spoken = language()
+    lines += [f"A registry of packages for [{spoken['name']}]({spoken['url']}). The packages, their versions "
               f"and their documentation: <{PAGES}>.", "",
               "## Publish a package", "",
               "Register the name once with an issue `register <name>` of this repository, then tag each version, "
-              "`v1.2.0`: the bot publishes it and answers on the issue. The names, the issues, `maola.toml` and every "
-              f"refusal: [publish](docs/publish.md), and the site, <{PAGES}>.", "",
+              "`v1.2.0`: the bot publishes it and answers on the issue. The names, the issues, "
+              f"`{MF()}` and every refusal: [publish](docs/publish.md), and the site, <{PAGES}>.", "",
               "## Use it", ""]
     # [use] of zerla.toml: <name> and <version> stand for the package and its version, the site and the name of the
     # registry are filled in. The [registries] of maola only when a command is of maola.
@@ -2981,6 +3072,7 @@ def index_package(site, name, package, versions, counts, used_by, owner):
             "version": v, "date": d.get("date", ""), "tag": d["tag"], "commit": d["commit"], "hash": d["hash"],
             "archive": {"url": d["archive"], "sha256": d["archive_sha256"], "size": d["size"]},
             "yanked": bool(d.get("yanked")), "maola_version": d["maola_version"],
+            "repository": d.get("repository", ""),
             # The targets the package declares, [] for all; maola check on them does not run in this test.
             "targets": d.get("targets", []),
             "tools": [dict(zip(("command", "type"), t.split(" "))) for t in d.get("tools", [])],
@@ -3080,6 +3172,8 @@ def index():
                                 "pages": pages},
                    # [use] of zerla.toml: the commands, with their placeholders; the site fills them.
                    "use": {"commands": use_commands()},
+                   # [registry] language and [manifest] of zerla.toml: what the site names, and the fields it shows.
+                   "language": language(), "manifest": manifest_summary(),
                    "site": site_config(site), "zerla": zerla_version()}, f, indent=1)
     with open(os.path.join(site, "search.json"), "w", newline="\n") as f:
         # registered: the names with no version yet, out of the search; the page of each says so.

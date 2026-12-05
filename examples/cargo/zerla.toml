@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Corsinvest Srl
+#
+# A registry of Rust crates: each package a folder with a Cargo.toml. Only the fields written are read: the
+# [dependencies] of a crate name crates of crates.io, not packages of this registry, so they are not mapped.
+
+[registry]
+name = "my-crates"
+pages = "https://crates.example.org"
+language = { name = "Rust", url = "https://www.rust-lang.org" }
+
+[manifest]
+file = "Cargo.toml"
+
+[manifest.fields]
+name = "package.name"
+version = "package.version"
+license = "package.license"
+description = "package.description"
+keywords = "package.keywords"
+documentation = "package.documentation"
+repository = "package.repository"
+
+[use]
+commands = [
+    { label = "Cargo", run = "cargo add {name}@{version}" },
+]

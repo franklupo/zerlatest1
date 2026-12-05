@@ -17,7 +17,7 @@ A file runs through `discover`, not as `python -m unittest tests.test_x`: the te
 removed at the end; set `TEMP` (Windows) or `TMPDIR` to choose where.
 
 `.github/workflows/tests.yml` runs every test on each push and pull request of Zerla that changes `tools/`, `tests/`,
-`.github/`, `docs/`, `site/` or `README.md` (what the tests read), on `ubuntu-latest` with
+`.github/`, `docs/`, `site/`, `examples/` or `README.md` (what the tests read), on `ubuntu-latest` with
 `python3` and git only: the repository fetched with plain git, then `python3 -m unittest discover tests`. In a
 registry (it has a `zerla.toml`, and takes the workflows of Zerla through `update.yml`) its data commits never start
 it, and a run (an update of the bot) ends at once and does nothing. A test that reads another folder of Zerla adds
@@ -57,6 +57,9 @@ it to `paths:` of both events.
 | File | What |
 |---|---|
 | `test_manifest.py` | `maola.toml`: every problem in one refusal, SPDX, https addresses, invisible characters |
+| `test_manifest_file.py` | `tools/manifest.py`: `[manifest]` of `zerla.toml`, its errors, a TOML or JSON file read in the shape of `maola.toml` |
+| `test_manifest_config.py` | the bot with `[manifest]` and `[registry] language`: the file of a package and its nested packages, the answers that name its places, a wrong `[manifest]` that holds every version, `config.json`, the site |
+| `test_examples.py` | `examples/`: the `zerla.toml` of a registry of Maola, of Cargo crates and of npm packages, each read with no error, and a package in its format registered and published on the fake host |
 | `test_semver.py` | SemVer at its edges, odd addresses |
 | `test_tree.py` | the files of a version: bad paths, nested packages, two paths that are one file |
 | `test_collisions.py` | names, folders and files that collide; the tags of a folder read by another package |

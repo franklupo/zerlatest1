@@ -22,7 +22,7 @@ this repository (main)   packages/<name>/package.toml, versions.toml      <- the
 branch pages             config.json, search.json, index/, downloads/, readme/, policies/, the site
       |
       v
-maola deps add maola/pkg/cli          the site; the commands of [use] of zerla.toml
+maola deps add maola/pkg/cli          the site; the commands of [use] of zerla.toml; a client (docs/format.md)
 ```
 
 ## The workflows
@@ -107,6 +107,7 @@ every tag, and reconciles every request at its start.
 | `archives.toml` | the archives that take nothing more |
 | `reserved.toml` | the names nobody registers, with a reason and a date: written by the maintainers, optional (below) |
 | `tools/registry.py` | the bot (until `maola registry` exists) |
+| `tools/manifest.py` | the manifest of a package, `[manifest]` of `zerla.toml`: read by the bot, the standard library only |
 | `site/` | the page, which reads only the JSON of the index |
 | `policies/` | security, usage and privacy of the registry: texts of Zerla to start from, the registry's own once edited |
 
@@ -114,7 +115,7 @@ every tag, and reconciles every request at its start.
 |---|---|---|
 | `main` | the registry and the bot | yes |
 | `stats` | the downloads per day, the last 90 days | yes: a commit a night |
-| `pages` | what the site and `maola` read | no: written again every time |
+| `pages` | what the site and a client (`maola`) read, [format](format.md) | no: written again every time |
 
 ### The README of the registry
 
@@ -122,7 +123,8 @@ A registry made from Zerla starts with the README of Zerla, about Zerla. At the 
 `README.md` of `main`: when it is missing, or its sha256 with LF line ends is one of `TEMPLATE_READMES` of
 `tools/registry.py` (the README of every released version of Zerla, byte for byte), the bot writes the README of the
 registry from `zerla.toml` and pushes it to `main` as its own commit: the title of `[site]` (or `name`), the
-`tagline`, the link to `pages`, how to publish (the site and `docs/publish.md`), how to use it (the commands of
+`tagline`, "A registry of packages for" the `language` of `[registry]` (Maola by default), the link to `pages`, how
+to publish (the site and `docs/publish.md`, naming the `file` of `[manifest]`), how to use it (the commands of
 `[use]`, `<name>` and `<version>` for the package, and the `[registries]` of `maola` when a command is of `maola`),
 `Run by` the owner of `[site]` when it has a name, and `Made with Zerla
 <version>` linking `[update] from` (`https://github.com/maola-lang/zerla` by default). Every version is listed, not
@@ -166,8 +168,8 @@ the maintainers see it: it never lets a name through.
 ## What a zip holds
 
 The files git tracks in the folder of the package at the commit of the tag, with their paths from that folder: no
-folder named `_test_`, and no folder with its own `maola.toml`, at any depth, nor anything inside it. Such a folder
-is another package, as in Cargo, with its own name and tags. The rules of the paths are in docs/publish.md, "What is
+folder named `_test_`, and no folder with its own manifest (`maola.toml`, or `file` of `[manifest]`), at any depth,
+nor anything inside it. Such a folder is another package, as in Cargo, with its own name and tags. The rules of the paths are in docs/publish.md, "What is
 packed"; a refusal lists every problem of the files at once.
 
 ## The archives
@@ -297,8 +299,8 @@ reconciles. The requests of one burst read the same.
 | a round, half way | the packages it committed; the requests not told | the next round, at its start |
 | any run, after a release was made and before its zip went up | an empty release | the run deletes it when the upload fails; else the next upload of the package deletes it ("The archives") |
 
-A `register` answers `registered <name>: <repository> <directory>`, then its tags. A refusal of `maola.toml` lists
-every problem. A request whose registered folder is no longer on the default branch says so: the tags of another
+A `register` answers `registered <name>: <repository> <directory>`, then its tags. A refusal of the manifest lists
+every problem, each with the file and the path of its field. A request whose registered folder is no longer on the default branch says so: the tags of another
 folder are not read, a maintainer moves the package (docs/publish.md).
 
 The round reads a refused tag again only when it moves to another commit, or, refused because a dependency was not

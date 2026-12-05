@@ -8,7 +8,7 @@ const safe=s=>/^https?:\/\//i.test(String(s??''))?String(s):'#';
 // An address on this site (the base of index in config.json) is read from where the page is open: a mirror, a tunnel
 // or another domain serve the same files.
 const here=u=>{const i=(CFG&&CFG.index)||'',b=i.endsWith('index/')?i.slice(0,-6):'';return b&&u&&u.startsWith(b)?u.slice(b.length):u};
-// The keywords and the description come from the maola.toml of an author: a value of another type never stops the page.
+// The keywords and the description come from the manifest of an author: a value of another type never stops the page.
 const kwOf=p=>Array.isArray(p.keywords)?p.keywords.map(String):[],descOf=p=>String(p.description??'');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const idOf=n=>'p-'+n.toLowerCase().replace(/[^a-z0-9]+/g,'-');
@@ -226,7 +226,7 @@ function renderResults(topK){
   const kw=topK||renderResults.topK;renderResults.topK=kw;
   const kwHtml='<section class="kwband"><h2>Keywords</h2><div class="kw" style="margin:0">'+kw.map(([k,n])=>'<button type="button" class="chip" data-k="'+esc(k)+'">'+esc(k)+' '+n+'</button>').join('')+'</div></section>';
   if(q){const r=all.map(p=>[score(p,q),p]).filter(x=>x[0]>0).sort((a,b)=>b[0]-a[0]).map(x=>x[1]);
-    view.innerHTML='<h2>'+r.length+' '+(r.length===1?'package':'packages')+' for &ldquo;'+esc(query.trim())+'&rdquo;</h2>'+(r.length?'<ul class="list">'+r.map(row).join('')+'</ul>':'<p class="empty">No package found. Try the full name, like <code>maola/pkg/db/sqlite</code>, or a word of the description.</p>');}
+    view.innerHTML='<h2>'+r.length+' '+(r.length===1?'package':'packages')+' for &ldquo;'+esc(query.trim())+'&rdquo;</h2>'+(r.length?'<ul class="list">'+r.map(row).join('')+'</ul>':'<p class="empty">No package found. Try the full name, like <code>'+esc(((CFG.registry||{}).official||'acme.example/')+'db')+'</code>, or a word of the description.</p>');}
   else{
     const by=(f)=>[...all].sort((a,b)=>f(b,a)||a.name.localeCompare(b.name)).slice(0,6);
     const fresh=by((a,b)=>a.created.localeCompare(b.created)),most=by((a,b)=>a.downloads-b.downloads),upd=by((a,b)=>a.updated.localeCompare(b.updated));
@@ -238,10 +238,14 @@ function renderResults(topK){
 // The site of a registry: config.json, written by the bot from zerla.toml ([registry] and [site]) and from where the
 // registry runs (its repository, its issues). Every value has a default, so a registry without [site] works.
 let CFG={},TITLE='Zerla';
+// The language of the packages and the manifest of a package, [registry] language and [manifest] of zerla.toml:
+// Maola and maola.toml when config.json says nothing. HAS: a field the bot reads, so the page shows it.
+const LANG=()=>(CFG.language&&CFG.language.name)||'Maola',LANGURL=()=>(CFG.language&&CFG.language.url)||'https://github.com/maola-lang/maola';
+const MF=()=>(CFG.manifest&&CFG.manifest.file)||'maola.toml',HAS=f=>!CFG.manifest||(CFG.manifest.fields||[]).includes(f);
 // The name of the registry as a name: "zerla" in zerla.toml, Zerla on the page, as Maola.
 const NAME=()=>{const n=CFG.name||'zerla';return n.charAt(0).toUpperCase()+n.slice(1)};
 const MW='<svg xmlns="http://www.w3.org/2000/svg" viewBox="14 6 172 234" aria-hidden="true"><path d="M100 62 C150 56 186 86 178 132 C170 182 125 216 100 234 C75 216 30 182 22 132 C14 86 50 56 100 62 Z" fill="#D7263D"/><path d="M43 75 C43 59 50 53 64 53 L82 53 C94 53 100 45 100 20 C100 45 106 53 118 53 L136 53 C150 53 157 59 157 75" fill="none" stroke="#2E7D4F" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/><g fill="#FFE1D2"><ellipse cx="70" cy="100" rx="4" ry="6"/><ellipse cx="108" cy="94" rx="4" ry="6"/><ellipse cx="144" cy="108" rx="4" ry="6"/><ellipse cx="54" cy="140" rx="4" ry="6"/><ellipse cx="92" cy="134" rx="4" ry="6"/><ellipse cx="130" cy="146" rx="4" ry="6"/><ellipse cx="160" cy="146" rx="4" ry="6"/><ellipse cx="76" cy="176" rx="4" ry="6"/><ellipse cx="114" cy="182" rx="4" ry="6"/><ellipse cx="100" cy="212" rx="4" ry="6"/></g></svg>';
-function hero(){return esc((CFG.site||{}).heading||'Maola packages').replace(/\bMaola\b/,'<span class="mw">Maola'+MW+'</span>')}
+function hero(){return esc((CFG.site||{}).heading||LANG()+' packages').replace(/\bMaola\b/,'<span class="mw">Maola'+MW+'</span>')}
 function applyConfig(){
   const S=CFG.site||{},R=CFG.registry||{},root=document.documentElement;
   TITLE=S.title||NAME();document.title=TITLE;
@@ -266,7 +270,9 @@ function applyConfig(){
   document.getElementById('owner').innerHTML='&copy; '+new Date().getFullYear()+' '+(ow.url?'<a href="'+esc(safe(ow.url))+'" target="_blank" rel="noopener">'+esc(nm)+'</a>':esc(nm));
   // The footer: the name and description of the registry, and its own links: the repository, a request, [site] links.
   document.getElementById('fname').textContent=NAME();
-  if(S.description)document.getElementById('fdesc').textContent=S.description;
+  document.getElementById('fdesc').textContent=S.description||'The packages of '+LANG()+': each version a git tag of its author, packed once and kept forever.';
+  // The language in the footer, with its site: Maola unless [registry] language names another.
+  document.querySelectorAll('.lang').forEach(a=>{a.href=safe(LANGURL());a.title=LANG();a.lastChild.textContent=LANG();if(LANG()!=='Maola'){const s=a.querySelector('svg');if(s)s.remove()}});
   const pol=S.policies||[];
   if(pol.length){document.getElementById('fpol').innerHTML=pol.map(n=>'<li><a href="#policies/'+esc(n)+'">'+esc(POLNAME[n]||n)+'</a></li>').join('');document.getElementById('fpolc').hidden=false}
   const li=(u,t)=>'<li><a href="'+esc(safe(u))+'" target="_blank" rel="noopener">'+esc(t)+'</a></li>';
@@ -323,10 +329,10 @@ function renderPublish(){
   view.innerHTML='<div class="cols"><section class="readme"><ol class="steps">'
     +'<li><strong>The name.</strong> <code>'+esc(host)+'/&lt;account&gt;/&lt;package&gt;</code> for your account on '+esc(host)+', or <code>&lt;domain&gt;/&lt;package&gt;</code> for a domain you prove: the naming rules are next to these steps.</li>'
     +'<li><strong>Register it, once.</strong> Open an issue titled <code>register &lt;name&gt;</code> on '+issue('register ')+', with two lines:'+pre('repository: https://'+host+'/<account>/<repository>\ndirectory: packages/db')+'<code>repository</code> is the address of the repository as '+esc(host)+' shows it; <code>directory</code> is the folder of the package, empty for the whole repository. Open it as the owner of the repository, or as a member of a team that writes to it.</li>'
-    +'<li><strong>Tag each version.</strong> A version is a tag <code>v1.2.0</code>, or <code>packages/db/v1.2.0</code> with a directory, and <code>version</code> in <code>maola.toml</code> says the same.</li>'
+    +'<li><strong>Tag each version.</strong> A version is a tag <code>v1.2.0</code>, or <code>packages/db/v1.2.0</code> with a directory, and <code>version</code> in <code>'+esc(MF())+'</code> says the same.</li>'
     +'<li><strong>The bot reads it.</strong> It reads new tags every 30 minutes; for now, open an issue titled <code>version &lt;name&gt;</code> on '+issue('version ')+', with an empty body. It answers on the issue: published, or refused with the reason.</li>'
     +'<li><strong>After a refusal.</strong> Fix it, then move the tag (allowed while that version is not published) or make a new one, and open a new <code>version &lt;name&gt;</code> issue: the bot does not read comments.</li>'
-    +'</ol><p class="hint2">Later, a command, <code>maola publish</code>, will do the checks and open the issue for you.'+(guide?' The whole guide: <a href="'+esc(safe(guide))+'" target="_blank" rel="noopener">docs/publish.md</a>.':'')+'</p></section>'
+    +'</ol><p class="hint2">'+(LANG()==='Maola'?'Later, a command, <code>maola publish</code>, will do the checks and open the issue for you.':'')+(guide?' The whole guide: <a href="'+esc(safe(guide))+'" target="_blank" rel="noopener">docs/publish.md</a>.':'')+'</p></section>'
     +'<aside class="side"><div class="box"><h2>Naming rules</h2><dl>'
     +'<dt>account</dt><dd><code>'+esc(host)+'/mario/db</code>: the account in lower case, of a-z, 0-9, <code>.</code> and <code>-</code></dd>'
     +'<dt>domain</dt><dd><code>acme.example/db</code>: a domain of a-z, 0-9, <code>.</code> and <code>-</code>, proven by the registry, by <code>/.well-known/maola</code> or by the TXT record <code>_maola.&lt;domain&gt;</code></dd>'
@@ -352,6 +358,7 @@ const IC={
   git:'<svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>',
   company:I('<path d="M4 21V5.5A1.5 1.5 0 0 1 5.5 4h7A1.5 1.5 0 0 1 14 5.5V21M14 10h4.5A1.5 1.5 0 0 1 20 11.5V21M3 21h18M7.5 8h3M7.5 12h3M7.5 16h3"/>'),
   person:I('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'),
+  code:I('<path d="M8 6l-6 6 6 6M16 6l6 6-6 6"/>'),
   repo:I('<path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5zM5 19.5A1.5 1.5 0 0 0 6.5 21H19"/>'),
 };
 function ago(d){const [y,m,g]=d.split('-').map(Number);const n=Math.round((Date.now()-new Date(y,m-1,g))/864e5);
@@ -360,11 +367,11 @@ function meta(d,v){
   const r=(ic,html,title)=>'<li'+(title?' title="'+esc(title)+'"':'')+'>'+ic+'<span>'+html+'</span></li>';
   return '<div class="box"><h2>Metadata</h2><ul class="meta">'
     +r(IC.date,esc(ago(v.date)),fmtDate(v.date))
-    +r(IC.maola,'Maola &ge; '+esc(v.maola_version),'The oldest Maola that builds this version')
+    +(HAS('maola_version')&&v.maola_version?r(LANG()==='Maola'?IC.maola:IC.code,esc(LANG())+' &ge; '+esc(v.maola_version),'The oldest '+LANG()+' that builds this version'):'')
     +(d.company&&d.company.name?r(IC.company,d.company.url?'<a href="'+esc(safe(d.company.url))+'" target="_blank" rel="nofollow noopener">'+esc(d.company.name)+'</a>':esc(d.company.name),'Company'):'')
     +((d.authors||[]).length?r(IC.person,esc(d.authors.join(', ')),'Authors'):'')
     +r(IC.license,esc(d.license).replace(/ (OR|AND) /g,' <small>$1</small> '),'License')
-    +r(IC.target,(v.targets||[]).length?esc(v.targets.join(', ')):'All targets','[build] targets of its maola.toml; every target of maola targets when it names none')
+    +(HAS('targets')?r(IC.target,(v.targets||[]).length?esc(v.targets.join(', ')):'All targets','The targets its '+MF()+' names; every target when it names none'):'')
     +r(IC.tag,'<span class="mono">'+esc(v.tag)+'</span>','Git tag')
     +r(IC.commit,'<span class="mono">'+esc(v.commit.slice(0,12))+'</span>','Commit '+v.commit)
     +r(IC.hash,'<span class="mono">'+esc(v.hash.slice(0,19))+'&hellip;</span>',v.hash)
@@ -439,7 +446,7 @@ async function renderPkg(p,tab,vid){
     head.querySelector('.ver').outerHTML='<span class="vtag">registered, no version yet</span>';
     head.querySelector('.pkghead').insertAdjacentHTML('beforeend',repoLine(d,{}));
     const t=(d.directory?d.directory+'/':'')+'v1.0.0';
-    view.innerHTML='<div class="cols"><section><p class="empty">'+nameHtml(d.name)+' is registered: no version is published yet. A version is a tag of its repository, <code>'+esc(t)+'</code>, with the same version in its <code>maola.toml</code>.</p></section><aside class="side">'+owners(d)+'</aside></div>';
+    view.innerHTML='<div class="cols"><section><p class="empty">'+nameHtml(d.name)+' is registered: no version is published yet. A version is a tag of its repository, <code>'+esc(t)+'</code>, with the same version in its <code>'+esc(MF())+'</code>.</p></section><aside class="side">'+owners(d)+'</aside></div>';
     return;
   }
   const vs=[...d.versions].reverse(),latest=vs.find(v=>!v.yanked)||vs[0],cur=(vid&&vs.find(v=>vidOf(v.version)===vid))||latest;
@@ -452,12 +459,12 @@ async function renderPkg(p,tab,vid){
   head.querySelectorAll('[data-k]').forEach(b=>b.addEventListener('click',()=>{query=b.dataset.k;location.hash='home'}));
   let body;
   if(tab==='readme')body='<article class="readme" id="readme"><p class="empty">Loading the README of '+esc(cur.version)+'&hellip;</p></article>'+(cur.readme_page?'<p class="src"><a href="'+esc(safe(cur.readme_page))+'" target="_blank" rel="nofollow noopener">README at '+esc(cur.version)+' in the repository</a></p>':'')+'<section class="dl" id="dlchart"></section>';
-  else if(tab==='versions'){const ny=vs.filter(v=>v.yanked).length,ck=vs.some(v=>v.check);
-    body=(ny?'<label class="filt"><input type="checkbox" id="showy"> Show yanked versions ('+ny+')</label>':'')+'<div class="scroll"><table class="tbl" id="vt"><thead><tr><th>Version</th><th>Date</th><th class="r">Downloads</th><th class="r">Maola</th>'+(ck?'<th class="r">Check</th>':'')+'<th class="r">Zip</th></tr></thead><tbody>'+vs.map(v=>'<tr class="'+(v.yanked?'yank':'')+(v===cur?' curv':'')+'"><td class="mono"><a href="#'+idOf(p.name)+(v===latest?'':'--'+vidOf(v.version))+'" title="tag '+esc(v.tag)+'">'+esc(v.version)+'</a>'+(v===cur?' <span class="tag shown">shown</span>':'')+(v===latest?' <span class="tag latest">latest</span>':'')+(v.yanked?' <span class="tag no">yanked</span>':'')+(covers(d.deprecated,v.version)?' <span class="tag warn" title="'+esc(d.deprecated.message)+'">deprecated</span>':'')+'</td><td style="white-space:nowrap">'+esc(fmtDate(v.date))+'</td><td class="r mono">'+(v.downloads||0).toLocaleString('en-US')+'</td><td class="r mono">&ge; '+esc(v.maola_version)+'</td>'+(ck?'<td class="r '+(v.check==='passed'?'ok':'no')+'">'+(v.check==='passed'?'passed':'failed')+'</td>':'')+'<td class="r">'+(v.archive&&v.archive.url?'<a href="'+esc(safe(v.archive.url))+'" target="_blank" rel="nofollow noopener" title="'+esc(v.version)+'.zip">'+size(v.archive.size)+'</a>':'-')+'</td></tr>').join('')+'</tbody></table></div>';}
+  else if(tab==='versions'){const ny=vs.filter(v=>v.yanked).length,ck=vs.some(v=>v.check),lv=HAS('maola_version');
+    body=(ny?'<label class="filt"><input type="checkbox" id="showy"> Show yanked versions ('+ny+')</label>':'')+'<div class="scroll"><table class="tbl" id="vt"><thead><tr><th>Version</th><th>Date</th><th class="r">Downloads</th>'+(lv?'<th class="r">'+esc(LANG())+'</th>':'')+(ck?'<th class="r">Check</th>':'')+'<th class="r">Zip</th></tr></thead><tbody>'+vs.map(v=>'<tr class="'+(v.yanked?'yank':'')+(v===cur?' curv':'')+'"><td class="mono"><a href="#'+idOf(p.name)+(v===latest?'':'--'+vidOf(v.version))+'" title="tag '+esc(v.tag)+'">'+esc(v.version)+'</a>'+(v===cur?' <span class="tag shown">shown</span>':'')+(v===latest?' <span class="tag latest">latest</span>':'')+(v.yanked?' <span class="tag no">yanked</span>':'')+(covers(d.deprecated,v.version)?' <span class="tag warn" title="'+esc(d.deprecated.message)+'">deprecated</span>':'')+'</td><td style="white-space:nowrap">'+esc(fmtDate(v.date))+'</td><td class="r mono">'+(v.downloads||0).toLocaleString('en-US')+'</td>'+(lv?'<td class="r mono">'+(v.maola_version?'&ge; '+esc(v.maola_version):'-')+'</td>':'')+(ck?'<td class="r '+(v.check==='passed'?'ok':'no')+'">'+(v.check==='passed'?'passed':'failed')+'</td>':'')+'<td class="r">'+(v.archive&&v.archive.url?'<a href="'+esc(safe(v.archive.url))+'" target="_blank" rel="nofollow noopener" title="'+esc(v.version)+'.zip">'+size(v.archive.size)+'</a>':'-')+'</td></tr>').join('')+'</tbody></table></div>';}
   else if(tab==='deps')body=(d.dependencies.length?'<h2>Packages</h2><ul class="list">'+d.dependencies.map(x=>{const t=all.find(a=>a.name===x.name);return '<li><a href="#'+idOf(x.name)+'"><span class="pn">'+nameHtml(x.name)+'</span><span class="pv">&ge; '+esc(x.req)+'</span>'+(t?'<span class="pd">'+esc(t.description)+'</span>':'')+'</a></li>'}).join('')+'</ul>':'<p class="empty">No dependencies on other packages.</p>')+((d.dev_dependencies||[]).length?'<h2 style="margin-top:28px">Development</h2><p class="hint2">Only for the tests and the dev-tools of the package: they never reach your project.</p><ul class="list">'+d.dev_dependencies.map(x=>{const t=all.find(a=>a.name===x.name);return '<li><a href="#'+idOf(x.name)+'"><span class="pn">'+nameHtml(x.name)+'</span><span class="pv">'+(x.req?'&ge; '+esc(x.req):'')+'</span>'+(t?'<span class="pd">'+esc(t.description)+'</span>':'')+'</a></li>'}).join('')+'</ul>':'')+(d.c_dependencies.length?'<h2 style="margin-top:28px">C libraries</h2><div class="scroll"><table class="tbl"><thead><tr><th>Library</th><th>Version</th><th>License</th></tr></thead><tbody>'+d.c_dependencies.map(c=>'<tr><td class="mono">'+esc(c.name)+'</td><td class="mono">'+esc(c.version)+'</td><td>'+esc(c.license)+'</td></tr>').join('')+'</tbody></table></div>':'');
   else body=d.used_by.length?'<ul class="list">'+d.used_by.map(n=>all.find(a=>a.name===n)).filter(Boolean).sort((a,b)=>b.downloads-a.downloads).map(row).join('')+'</ul>':'<p class="empty">No package in the registry uses it yet.</p>';
   const cmds=useCommands(d.name,cur.version),line='"'+d.name+'" = "'+cur.version+'"';
-  view.innerHTML='<div class="cols"><section>'+body+'</section><aside class="side"><div class="box"><h2>Install</h2>'+(cmds.length?'<p class="hint2">Run '+(cmds.length>1?'one of these commands':'this command')+' in the folder of your project:</p>'+cmds.map(c=>(cmds.length>1?'<p class="hint2">'+esc(c.label)+'</p>':'')+'<div class="install"><code>'+esc(c.run)+'</code><button type="button" class="copy" aria-label="Copy" title="Copy" data-c="'+esc(c.run)+'">'+CPY+'</button></div>').join(''):'')+'<p class="hint2">'+(cmds.length?'Or add':'Add')+' this line to <code>[dependencies]</code> in <code>maola.toml</code>:</p><div class="install"><code>'+esc(line)+'</code><button type="button" class="copy" aria-label="Copy" title="Copy" data-c="'+esc(line)+'">'+CPY+'</button></div>'+zip(cur)+'</div>'+gives(d,cur)+meta(d,cur)+owners(d)+side2(d,cur)+'</aside></div>';
+  view.innerHTML='<div class="cols"><section>'+body+'</section><aside class="side"><div class="box"><h2>Install</h2>'+(cmds.length?'<p class="hint2">Run '+(cmds.length>1?'one of these commands':'this command')+' in the folder of your project:</p>'+cmds.map(c=>(cmds.length>1?'<p class="hint2">'+esc(c.label)+'</p>':'')+'<div class="install"><code>'+esc(c.run)+'</code><button type="button" class="copy" aria-label="Copy" title="Copy" data-c="'+esc(c.run)+'">'+CPY+'</button></div>').join(''):'')+(MF()==='maola.toml'?'<p class="hint2">'+(cmds.length?'Or add':'Add')+' this line to <code>[dependencies]</code> in <code>maola.toml</code>:</p><div class="install"><code>'+esc(line)+'</code><button type="button" class="copy" aria-label="Copy" title="Copy" data-c="'+esc(line)+'">'+CPY+'</button></div>':'')+zip(cur)+'</div>'+gives(d,cur)+meta(d,cur)+owners(d)+side2(d,cur)+'</aside></div>';
   if(tab==='readme'){showReadme(d,cur);showChart(d)}
   const sy=document.getElementById('showy'),vt=document.getElementById('vt');
   if(sy){vt.classList.add('hidey');sy.addEventListener('change',()=>vt.classList.toggle('hidey',!sy.checked))}

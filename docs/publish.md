@@ -14,6 +14,10 @@ and its data. You publish with an issue and a git tag:
 
 Later, a command, `maola publish`, will do the checks and open the issue for you.
 
+This guide speaks of `maola.toml`, the manifest of a Maola package. A registry can read another file, `Cargo.toml` or
+`package.json`, as `[manifest]` of its `zerla.toml` says (configuration.md): the same rules hold for the fields it
+maps, and an answer names that file and the path of the field in it.
+
 Below, `<host>` is the host of the registry (`forge.acme.example`), and `<registry>` its repository, where the
 issues go.
 

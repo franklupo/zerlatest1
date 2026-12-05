@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Corsinvest Srl
+#
+# A registry of Maola packages: what zerla.toml means when it writes no [manifest], no language and no [use], written
+# out. Copy the parts you need into the zerla.toml of your registry (docs/configuration.md).
+
+[registry]
+name = "my-registry"
+pages = "https://registry.example.org"
+language = { name = "Maola", url = "https://github.com/maola-lang/maola" }
+
+[manifest]
+file = "maola.toml"             # the file that makes a folder a package; a folder inside with its own is another package
+format = "toml"                 # toml or json; without it, from the extension of file
+
+[manifest.fields]               # where each value is in the file, a dotted path; a path not in a file: no value
+name = "package.name"
+version = "package.version"
+maola_version = "package.maola_version"
+description = "package.description"
+license = "package.license"
+keywords = "package.keywords"
+authors = "package.authors"
+company = "package.company"
+homepage = "package.homepage"
+documentation = "package.documentation"
+issues = "package.issues"
+repository = "package.repository"
+publish = "package.publish"
+dependencies = "dependencies"
+dev_dependencies = "dev-dependencies"
+c_dependencies = "c-dependencies"
+targets = "build.targets"
+tools = "tools"
+dev_tools = "dev-tools"
+patch = "patch"
+
+[use]
+commands = [
+    { label = "Maola", run = "maola deps add {name}" },
+]

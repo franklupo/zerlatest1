@@ -10,6 +10,16 @@ pages = "https://registry.example.org"  # where the branch "pages" is served: ma
 official = ""                           # names only the owner of this repository publishes, "maola/pkg/"; "" for none
 maintainers = []                        # accounts the bot mentions when it needs them, ["anna", "bob"]: the host mails them
 # api = "github"                        # only for a GitHub Enterprise Server: the API the bot speaks, else from the host
+# language = { name = "Maola", url = "https://github.com/maola-lang/maola" }  # the language of the packages: README, site
+
+# [manifest]
+# The file that makes a folder a package and where each field is in it; without it, maola.toml of Maola. Cargo and npm:
+# examples/cargo/zerla.toml, examples/npm/zerla.toml; every field: docs/configuration.md.
+# file = "maola.toml"
+# format = "toml"                       # toml or json; default from the extension of file
+# [manifest.fields]                     # written: only these fields are read, name and version required
+# name = "package.name"
+# version = "package.version"
 
 [packages]
 max_size_mb = 10                        # the most a zip of a version can weigh

@@ -3,6 +3,16 @@
 
 # Changelog
 
+## v0.3.15
+
+- Zerla is not tied to the manifest of Maola. `[manifest]` of `zerla.toml` names the file that makes a folder a package (`file`, also the boundary of a nested package), its `format` (`toml` or `json`, by default from the extension) and, in `[manifest.fields]`, the dotted path of each field the bot reads: `name`, `version`, `maola_version`, `description`, `license`, `keywords`, `authors`, `company`, `homepage`, `documentation`, `issues`, `repository`, `publish`, `dependencies`, `dev_dependencies`, `c_dependencies`, `targets`, `tools`, `dev_tools`, `patch`. Without `[manifest]`, `maola.toml` as before: an existing registry changes nothing. Only a mapping, read with the standard library (`tools/manifest.py`), no code of the registry (docs/configuration.md, "`[manifest]`").
+- The checks are the same for every file (types, SPDX, https addresses, invisible characters, NFC), and an answer names the file and the path of the field in it: `` `repository.url` in package.json is not an https:// address ``. A path not in a manifest is a field it does not have; a value on the path that is not a table is a refusal.
+- `repository` of the manifest (`package.repository` in `maola.toml`) is read: an https address, kept with the version in `versions.toml` and in `index/<name>.json`. A `maola.toml` whose `repository` is not an https address is now refused.
+- A wrong `[manifest]` is an error of the round that names the key; no version is published until it is fixed, the tags wait and nothing is refused.
+- `language` of `[registry]`, `{ name, url }`, Maola by default: the README of the registry says "A registry of packages for" it, and the site names it (the default heading, the footer, the version of the language a package needs). `config.json` carries `language` and `manifest` (`file`, `format`, `fields`); the page shows only the fields the manifest has, names its file, and the line for `[dependencies]` only for `maola.toml`.
+- `examples/`: the `zerla.toml` of a registry of Maola (the default written out), of Cargo crates and of npm packages, each tested with a register and a publish on the fake host.
+- docs/format.md: the public JSON of a registry, every key of `config.json`, `search.json`, `index/<name>.json`, `downloads/` and `readme/`, how a client resolves a name, downloads a zip and checks its sha256 and its hash.
+
 ## v0.3.14
 
 - The commands that add a package are written in `[use] commands` of `zerla.toml`, one to ten, each a `label` and a `run` with the placeholders `{name}`, `{version}`, `{pages}` and `{registry}`: a registry is not tied to the command of Maola. Without `[use]`, `maola deps add {name}`, as before. A wrong `[use]` (another shape, an empty text, more lines, another `{...}`, a control or invisible character) is an error of the round that names the key and the value, and the default takes its place (docs/configuration.md, "`[use]`").
