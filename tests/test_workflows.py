@@ -139,3 +139,16 @@ class Update(BotTest):
         r2.api = api_other
         with self.assertRaises(r2.HostError):
             r2.update()
+
+
+class CheckWorkflow(BotTest):
+    # check.yml (v0.3.16): the check of zerla.toml on a pull request or a push that changes it, in a registry only.
+    def test_it_runs_the_check_when_zerla_toml_changes(self):
+        wf = workflow("check")
+        on = wf[wf.index("\non:"):wf.index("\npermissions:")]
+        self.assertIn("push:\n    paths: [zerla.toml]", on)
+        self.assertIn("pull_request:\n    paths: [zerla.toml]", on)
+        self.assertIn('[ -f zerla.toml ] || {', wf, "Zerla itself has no zerla.toml: nothing to check")
+        self.assertIn("python3 tools/registry.py check zerla.toml", wf)
+        self.assertNotIn("secrets.", wf, "the check needs no secret")
+        self.assertIn("contents: read", wf)
