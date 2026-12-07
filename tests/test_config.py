@@ -6,6 +6,7 @@
 import os, subprocess, sys, unittest
 
 from support import REPO, REGISTRY_PY, scratch
+from support.bot import BotTest, FakeHost, load
 
 sys.path.insert(0, os.path.join(REPO, "tools"))
 import config  # noqa: E402
@@ -57,7 +58,7 @@ class CheckCommand(unittest.TestCase):
                          "`register` of [access] is \"open\", \"approval\" or \"members\", not 'closed'",
                          "`allow` of [access] has 'Acme'",
                          "{nome}",
-                         "zerla.toml has a table other than", "extra"):
+                         "the tables are", "[extra]"):
             self.assertIn(expected, out)
         self.assertEqual(len([l for l in out.splitlines() if l.strip()]), 8, out)
 
@@ -116,3 +117,75 @@ class Problems(unittest.TestCase):
         found, problems = config.access({"access": {"register": "never"}})
         self.assertEqual(found, {"register": "approval", "versions": "approval", "allow": []})
         self.assertEqual(len(problems), 1)
+
+
+class ConfigIssue(BotTest):
+    # A zerla.toml error found by a round: one issue for the maintainers, labelled `config error`, with the problems,
+    # updated when they change, closed by the round once the file is right. The round still fails on them.
+    def setUp(self):
+        super().setUp()
+        self.r, self.root = self.registry()
+        self.host = FakeHost().install(self.r)
+        self.r.CONFIG["registry"]["maintainers"] = ["anna"]
+
+    def issues(self):
+        return [i for i in self.host.issues.values() if "config error" in self.host.label_names(i["number"])]
+
+    def test_opened_updated_closed(self):
+        self.r.CONFIG["use"] = {"commands": []}
+        self.r.check_config()
+        (issue,) = self.issues()
+        self.assertEqual(issue["title"], "zerla.toml has errors")
+        self.assertIn("`commands` of [use]", issue["body"])
+        self.assertIn("For @anna.", issue["body"])
+        self.assertTrue(any("`commands` of [use]" in e for e in self.r.ERRORS), "the round still fails")
+        self.r.ERRORS.clear()
+        self.r.check_config()
+        self.assertEqual(len(self.issues()), 1)
+        self.assertEqual(self.host.bodies(issue["number"]), [], "the same problems: nothing said again")
+        self.r.CONFIG["access"] = {"register": "never"}
+        self.r.check_config()
+        self.assertEqual(len(self.issues()), 1)
+        self.assertIn("`register` of [access]", self.host.issues[issue["number"]]["body"])
+        self.assertEqual(self.host.bodies(issue["number"]), ["updated: zerla.toml has errors\n\nFor @anna."])
+        del self.r.CONFIG["use"], self.r.CONFIG["access"]
+        self.r.ERRORS.clear()
+        self.r.check_config()
+        self.assertEqual(self.host.state(issue["number"]), "closed")
+        self.assertIn("right again", self.host.bodies(issue["number"])[-1])
+        self.assertEqual(self.r.ERRORS, [])
+
+    def test_a_right_file_opens_nothing(self):
+        self.r.check_config()
+        self.assertEqual(self.host.issues, {})
+        self.assertEqual(self.r.ERRORS, [])
+
+    def test_a_file_the_bot_cannot_run_with(self):
+        with open(os.path.join(self.root, "zerla.toml"), "w", encoding="utf-8", newline="\n") as f:
+            f.write('[registry]\nname = "acme"\nmaintainers = ["anna"]\n[archives]\nstore = "cloud"\n')
+        r = load(self.root)
+        host = FakeHost().install(r)
+        self.assertEqual(len(r.FATAL), 2, r.FATAL)
+        r.check_config()
+        (issue,) = host.issues.values()
+        self.assertIn("`pages` of [registry] is required", issue["body"])
+        self.assertIn("`store` of [archives]", issue["body"])
+        self.assertIn("For @anna.", issue["body"])
+        self.assertEqual(len(r.ERRORS), 2)
+
+    def test_not_toml(self):
+        with open(os.path.join(self.root, "zerla.toml"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("[registry\n")
+        r = load(self.root)
+        self.assertEqual(len(r.FATAL), 1)
+        self.assertIn("not TOML", r.FATAL[0])
+
+    def test_every_command_stops_on_it(self):
+        with open(os.path.join(self.root, "zerla.toml"), "w", encoding="utf-8", newline="\n") as f:
+            f.write('[registry]\nname = "acme"\n')
+        environment = {**os.environ, "FORGE_URL": "http://x:3000", "ZERLA_BOT_TOKEN": "t",
+                       "REGISTRY_REPOSITORY": "acme/reg", "PYTHONIOENCODING": "utf-8"}
+        done = subprocess.run([sys.executable, REGISTRY_PY, "index"], capture_output=True, text=True, cwd=self.root,
+                              env=environment, timeout=60)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("error: zerla.toml: `pages` of [registry] is required", done.stderr)

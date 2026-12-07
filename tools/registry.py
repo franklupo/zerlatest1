@@ -26,8 +26,16 @@ if __name__ == "__main__" and sys.argv[1:2] == ["check"]:
 FORGE = os.environ["FORGE_URL"].rstrip("/")
 TOKEN = os.environ["ZERLA_BOT_TOKEN"]
 ORG, REGISTRY = os.environ["REGISTRY_REPOSITORY"].split("/")
-with open(os.path.join(os.getcwd(), "zerla.toml"), "rb") as config_file:
-    CONFIG = tomllib.load(config_file)
+# FATAL: the problems of zerla.toml the bot cannot run with (not TOML, [registry] without a right name or pages, an
+# unknown api or store). The bot then stands on what it can read, and the round only tells the maintainers and fails.
+try:
+    with open(os.path.join(os.getcwd(), "zerla.toml"), "rb") as config_file:
+        CONFIG = tomllib.load(config_file)
+    FATAL = configs.fatal(CONFIG)
+except tomllib.TOMLDecodeError as error:
+    CONFIG, FATAL = {}, [f"zerla.toml is not TOML: {error}"]
+if FATAL:
+    CONFIG = configs.standing(CONFIG, REGISTRY)
 PAGES = CONFIG["registry"]["pages"].rstrip("/")
 # The API the bot speaks: GitHub on github.com and on GitHub Enterprise Cloud (<name>.ghe.com); a GitHub Enterprise
 # Server is named by `api = "github"` in [registry] of zerla.toml, since its address says nothing. Anywhere else the
@@ -35,8 +43,6 @@ PAGES = CONFIG["registry"]["pages"].rstrip("/")
 FORGE_HOST = (urllib.parse.urlparse(FORGE).hostname or "").lower()
 API_KIND = CONFIG["registry"].get("api") or (
     "github" if FORGE_HOST == "github.com" or FORGE_HOST.endswith(".ghe.com") else "forgejo")
-if API_KIND not in ("github", "forgejo", "gitea"):
-    raise SystemExit(f"zerla.toml: `api` of [registry] is \"github\", \"forgejo\" or \"gitea\", not {API_KIND!r}")
 GITHUB = API_KIND == "github"
 # The address of the API, and of the uploads of GitHub (a release gives its own upload_url, this is the fallback).
 if not GITHUB:
@@ -51,8 +57,6 @@ else:
 # default on Forgejo and Gitea: a token that may write to them, ZERLA_BOT_TOKEN), or "registry", the releases of this
 # repository itself (the default on GitHub: the token of the workflow writes there, no other repository is made).
 STORE = CONFIG.get("archives", {}).get("store") or ("registry" if GITHUB else "archives")
-if STORE not in ("archives", "registry"):
-    raise SystemExit(f"zerla.toml: `store` of [archives] is \"archives\" or \"registry\", not {STORE!r}")
 # The archives: <name>-archive-001, 002, ...; their limits in zerla.toml, the closed ones in archives.toml. A package
 # keeps the archive of its first version, until its release has RELEASE_FILES versions or the archive closes.
 ARCHIVE_PREFIX = CONFIG["registry"]["name"] + "-archive-"
@@ -1197,7 +1201,10 @@ ARCHIVE_LABEL = "archive needed"
 WAITING_LABEL = "waiting"
 WAITING = "waiting: this request will go on by itself, nothing to do"
 REPOSITORY_WAITING = "waiting: this request goes on by itself once the repository can be read"
-LABEL_COLORS = {ARCHIVE_LABEL: "#d93f0b", WAITING_LABEL: "#fbca04"}
+# The issue for the maintainers while zerla.toml is wrong (tell_config).
+CONFIG_MARK = "<!-- zerla: config error -->"
+CONFIG_LABEL = "config error"
+LABEL_COLORS = {ARCHIVE_LABEL: "#d93f0b", WAITING_LABEL: "#fbca04", CONFIG_LABEL: "#b60205"}
 # The next archive the host refused to create in this run, with why: asked once a run, not once a package.
 REFUSED_CREATE = {}
 # The account of the bot, read once: the issue for the maintainers is the one it opened.
@@ -1492,13 +1499,61 @@ def issue_list(state, labels="", creator=""):
     return (i for i in api_list(issues_path(state, labels, creator)) if "pull_request" not in i)
 
 
-def archive_issue():
-    # The open issue the bot wrote for the maintainers, or None: its mark, and its author the bot.
+def bot_issue(mark):
+    # The open issue the bot wrote for the maintainers with this mark, or None: its mark, and its author the bot.
     me = bot_login()
     for item in issue_list("open"):
-        if ARCHIVE_MARK in (item.get("body") or "") and (item.get("user") or {}).get("login") == me:
+        if mark in (item.get("body") or "") and (item.get("user") or {}).get("login") == me:
             return item
     return None
+
+
+def archive_issue():
+    return bot_issue(ARCHIVE_MARK)
+
+
+def write_bot_issue(found, title, parts, label):
+    # Opens the issue for the maintainers, or updates it when what it says changed: its body, and a comment that
+    # mentions the maintainers again, so the host mails them. Never two issues of one mark.
+    mentions = " ".join(f"@{n}" for n in maintainers())
+    if mentions:
+        parts = parts + [f"For {mentions}."]
+    body = "\n\n".join(parts)
+    if found is None:
+        created = api("POST", f"/repos/{ORG}/{REGISTRY}/issues", {"title": title, "body": body})
+        set_label(created["number"], label, True, [])
+    elif found.get("body") != body or found.get("title") != title:
+        api("PATCH", f"/repos/{ORG}/{REGISTRY}/issues/{found['number']}", {"title": title, "body": body})
+        # Two runs that update the issue together say it once: the note goes through the dedup of comment().
+        note = f"updated: {title}" + (f"\n\nFor {mentions}." if mentions else "")
+        comment(found["number"], note, close=False, fence=False, last=True)
+
+
+def tell_config(problems):
+    # One issue for the maintainers while the round finds zerla.toml wrong, labelled `config error`: every problem,
+    # with its key and its value. Updated when the problems change, closed by the round once the file is right. The
+    # job still fails on the problems: this issue is how the maintainers hear of it.
+    try:
+        found = bot_issue(CONFIG_MARK)
+        if not problems:
+            if found:
+                comment(found["number"], "zerla.toml is right again: closed by the bot", close=True)
+            return
+        parts = [CONFIG_MARK, "The round of the tags found these problems in `zerla.toml`; until they are fixed the "
+                              "round fails, and what they touch waits. `python tools/registry.py check` lists them "
+                              "too (docs/configuration.md). The round after the fix closes this issue.",
+                 fenced("\n".join(problems))]
+        write_bot_issue(found, "zerla.toml has errors", parts, CONFIG_LABEL)
+    except Exception as error:
+        ERRORS.append(f"the issue for the maintainers about zerla.toml is not written: {failure(error)}")
+
+
+def check_config():
+    # The round: every problem of zerla.toml is an error of the round, said once, and is in the issue for the
+    # maintainers. FATAL holds the problems the bot cannot run with; it stops after this.
+    problems = list(FATAL) if FATAL else configs.problems(CONFIG, ROOT)
+    config_errors(problems)
+    tell_config(problems)
 
 
 def tell_maintainers(need, wrong, close):
@@ -1512,7 +1567,6 @@ def tell_maintainers(need, wrong, close):
             if found:
                 comment(found["number"], "the archives are in order now: closed by the bot", close=True)
             return
-        mentions = " ".join(f"@{n}" for n in maintainers())
         title = f"needs {need['name']}" if need else "archives: names that cannot be used"
         parts = [ARCHIVE_MARK]
         if need:
@@ -1526,17 +1580,7 @@ def tell_maintainers(need, wrong, close):
             parts += ["These repositories have the name of an archive and are not one: the bot never writes to them. "
                       "Rename or delete them, or make them usable:",
                       "\n".join(f"- `{ORG}/{n}`: {why}" for n, why in sorted(wrong.items()))]
-        if mentions:
-            parts.append(f"For {mentions}.")
-        body = "\n\n".join(parts)
-        if found is None:
-            created = api("POST", f"/repos/{ORG}/{REGISTRY}/issues", {"title": title, "body": body})
-            set_label(created["number"], ARCHIVE_LABEL, True, [])
-        elif found.get("body") != body or found.get("title") != title:
-            api("PATCH", f"/repos/{ORG}/{REGISTRY}/issues/{found['number']}", {"title": title, "body": body})
-            # Two runs that update the issue together say it once: the note goes through the dedup of comment().
-            note = f"updated: {title}" + (f"\n\nFor {mentions}." if mentions else "")
-            comment(found["number"], note, close=False, fence=False, last=True)
+        write_bot_issue(found, title, parts, ARCHIVE_LABEL)
     except Exception as error:
         ERRORS.append(f"the issue for the maintainers is not written: {failure(error)}")
 
@@ -3699,10 +3743,19 @@ def finish():
 
 if __name__ == "__main__":
     command = sys.argv[1]
+    if FATAL:
+        # zerla.toml cannot be run with: the round tells the maintainers, every command fails with the problems.
+        if command == "scan":
+            check_config()
+        else:
+            config_errors(FATAL)
+        finish()
     if command == "issue":
         issue()
     elif command == "scan":
-        # First what a cancelled run or round left: a request not told what main holds for it.
+        # zerla.toml first: its problems are errors of the round, and in the issue for the maintainers.
+        check_config()
+        # Then what a cancelled run or round left: a request not told what main holds for it.
         close_published()
         try:
             registry_readme()

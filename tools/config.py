@@ -288,8 +288,8 @@ def problems(config, root=None):
     found = []
     other = sorted(set(config) - set(TABLES))
     if other:
-        found.append(f"zerla.toml has a table other than {', '.join(f'[{t}]' for t in TABLES)}: "
-                     f"{', '.join(map(visible, other))}")
+        found.append(f"the tables are {', '.join(f'[{t}]' for t in TABLES)}, not "
+                     f"{', '.join(f'[{visible(t)}]' for t in other)}")
     if "registry" not in config:
         found.append("[registry] is required, with `name` and `pages`")
     for table, keys in TABLES.items():
@@ -329,6 +329,38 @@ def problems(config, root=None):
                              f"{', '.join(map(visible, extra))}")
             found += access_problems(value)
     return found
+
+
+def fatal(config):
+    # The problems the bot cannot run with: [registry] without a right name or pages, an unknown api or store. With
+    # any of them the round tells the maintainers and fails, and nothing else runs.
+    registry = config.get("registry")
+    if not isinstance(registry, dict):
+        return ["[registry] is required, with `name` and `pages`"]
+    found = [p for p in registry_problems(registry)
+             if p.startswith(("`name` of [registry]", "`pages` of [registry]", "`api` of [registry]"))]
+    archives = config.get("archives", {})
+    if not isinstance(archives, dict):
+        found.append(f"[archives] is a table, not {shown_value(archives)}")
+    elif "store" in archives and archives["store"] not in STORES:
+        found += [p for p in archives_problems(archives) if p.startswith("`store`")]
+    return found
+
+
+def standing(config, repository):
+    # What the bot stands on when fatal() found problems: the keys it can read, a default for the others, so the
+    # round can still open the issue for the maintainers.
+    registry = config.get("registry") if isinstance(config.get("registry"), dict) else {}
+    name, pages = registry.get("name"), registry.get("pages")
+    registry = {**registry,
+                "name": name if isinstance(name, str) and REPOSITORY_NAME.fullmatch(name) else repository,
+                "pages": pages if isinstance(pages, str) and ADDRESS.fullmatch(pages) else "https://invalid.example"}
+    if registry.get("api") not in APIS:
+        registry.pop("api", None)
+    archives = config.get("archives") if isinstance(config.get("archives"), dict) else {}
+    if archives.get("store") not in STORES:
+        archives = {k: v for k, v in archives.items() if k != "store"}
+    return {**config, "registry": registry, "archives": archives}
 
 
 def check(path="zerla.toml"):
