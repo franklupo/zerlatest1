@@ -79,9 +79,11 @@ class Host(GitHubTest):
                 table = "[archives]\n" if "store" in line else "[registry]\n"
                 with open(os.path.join(root, "zerla.toml"), "w", newline="\n") as f:
                     f.write(text.replace(table, table + line + "\n"))
-                with self.assertRaises(SystemExit) as caught:
-                    load(root, forge=GITHUB)
-                self.assertIn(word, str(caught.exception))
+                # v0.3.16: the bot loads on what it can read, and stops in __main__ after the round told the
+                # maintainers (check_config): FATAL names the key.
+                r = load(root, forge=GITHUB)
+                self.assertTrue(any(word in p for p in r.FATAL), r.FATAL)
+                self.assertEqual((r.API_KIND, r.STORE), ("github", "registry"), "the default of the host")
 
     def test_the_headers_of_a_call(self):
         seen = []

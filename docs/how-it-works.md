@@ -57,9 +57,10 @@ version `2022-11-28`; anywhere else the API of Forgejo and Gitea (`/api/v1`). Wh
 
 | Workflow | When | What |
 |---|---|---|
-| `request.yml` | an issue is opened or reopened | `register <name>` or `version <name>`: publishes, answers on the issue what this run decided, closes it unless it refused or failed something new; then the site, when `main` changed and no newer request waits to run. Any other issue is for the maintainers: the bot says nothing |
-| `scan.yml` | every 30 minutes, a push that changes `zerla.toml`, `archives.toml`, `site/`, `tools/` or `policies/`, or by hand | the round of the tags: first the README of the registry and the website of its repository (below, "The README of the registry"), then every new tag of a registered package becomes a version, at most 10 a package a round, one commit a package; then the site again |
+| `request.yml` | an issue is opened or reopened, or gets the label `approved` | `register <name>` or `version <name>`: publishes, answers on the issue what this run decided, closes it unless it refused or failed something new; then the site, when `main` changed and no newer request waits to run. Any other issue is for the maintainers: the bot says nothing |
+| `scan.yml` | every 30 minutes, a push that changes `zerla.toml`, `archives.toml`, `site/`, `tools/` or `policies/`, or by hand | the round of the tags: first the check of `zerla.toml` (its problems fail the round and are in the issue `config error` for the maintainers, configuration.md, "Checking it"), the requests approved by a maintainer ([access]), then the README of the registry and the website of its repository (below, "The README of the registry"), then every new tag of a registered package becomes a version, at most 10 a package a round, one commit a package; then the site again |
 | `stats.yml` | every night at 02:17 UTC, or by hand | the downloads of the day on the branch `stats`, then the index |
+| `check.yml` | a push or a pull request that changes `zerla.toml` | `python3 tools/registry.py check zerla.toml`: every problem of the file, with its key and its value, before a round reads it; in Zerla, which has no `zerla.toml`, it ends at once |
 | `tests.yml` | a push or a pull request that changes `tools/`, `tests/`, `.github/`, `docs/` or `README.md` | the tests of the bot (`tests/README.md`) on the repository of Zerla; the data commits of a registry never start it, and in a registry, which has a `zerla.toml`, it ends at once and does nothing |
 
 A job fails only when the bot or the host failed: a refusal is an answer, and its job ends well.
@@ -108,6 +109,7 @@ every tag, and reconciles every request at its start.
 | `reserved.toml` | the names nobody registers, with a reason and a date: written by the maintainers, optional (below) |
 | `tools/registry.py` | the bot (until `maola registry` exists) |
 | `tools/manifest.py` | the manifest of a package, `[manifest]` of `zerla.toml`: read by the bot, the standard library only |
+| `tools/config.py` | what each key of `zerla.toml` may be: the checks of the round and of `python tools/registry.py check` |
 | `site/` | the page, which reads only the JSON of the index |
 | `policies/` | security, usage and privacy of the registry: texts of Zerla to start from, the registry's own once edited |
 
@@ -343,7 +345,7 @@ is asked twice, and then the next request or round writes the site. Every read o
 of a zip) that times out or gets a 5xx is asked once more, after a pause of 5 seconds; a write is never sent twice.
 A round whose check of the archives times out twice writes a note in its log and goes on: the next round checks them
 again, and the job does not fail for it. A README on `pages` stays only for a package
-still registered, with a version. A request of a user who has 5 open requests (`register` and `version`) older than it, by number, is closed with
+still registered, with a version. A request of a user who has 5 open requests (`register` and `version`, those waiting for an approval too) older than it, by number, is closed with
 `too many open requests`: in a burst the newest are closed, whatever the order the runs take. Close the ones no
 longer needed, then reopen it. A reopened request runs again as a new one, once per reopen: its answer is said again
 even when it is the one of before (the same text is never said twice since the reopen).
@@ -352,6 +354,24 @@ closes, it reads the timeline of the issue, and a newer reopen leaves the issue 
 that reopen answers what `main` owes then and closes it; an older run, queued while a tag was pushed and the issue
 reopened, would otherwise close it without the new version, and the run of the reopen would find it closed and stop.
 The round follows the same rule.
+
+### The approval of the maintainers
+
+With `[access]` of `zerla.toml` (configuration.md), a `register`, or a version, of an owner not in `allow` waits for
+a maintainer. The `register` runs its checks first and writes nothing; a version is not read nor packed. The request
+gets the label `waiting`, one answer that lists what waits (`waits for approval: <name> <version> (commit <12>)` for a
+version) and ends with `waiting for the approval of the maintainers: ...`, and one comment, not fenced, that mentions
+`maintainers` of `[registry]`. A run again (a reopen, a label, the round) says nothing it said before.
+
+The label `approved` starts `request.yml` (its `if` drops every other label). The run reads the timeline of the issue:
+the last time the label was put, and by whom; then the permission of that account on the registry repository, from
+the host. Triage or write counts, the label of anyone else is taken off, and a permission the host does not show
+counts at a later run, the label kept. The approval covers the `register`, and the versions the bot listed on the issue
+in comments made before the label was put, each at its commit: those are published, as by a request of an owner in
+`allow`; a version listed later waits for the label to be put again. Every round runs each open request that waits
+and has the label, so a run that failed or was cancelled is repaired. A maintainer refuses by closing the request.
+The round publishes no version that waits by itself: it is listed only on a request. Requests that wait count toward
+the 5 open requests of a user.
 
 A name under a domain is proven from the internet only: a domain ending in `.internal`, `.local`, `.localhost`,
 `.lan` or `.home.arpa`, or with an address that is not public (private, loopback, link-local), is refused, unless

@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Corsinvest Srl
+#
+# The check of zerla.toml: on a pull request or a push that changes it, every problem of the file, with its key and its
+# value, before a round reads it (docs/configuration.md). Only in a registry: Zerla itself has no zerla.toml, and there
+# it ends at once. No network but the clone, no secret: the token of the workflow reads the repository. The same file
+# runs on GitHub, Forgejo and Gitea.
+on:
+  push:
+    paths: [zerla.toml]
+  pull_request:
+    paths: [zerla.toml]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: The check of zerla.toml
+        env:
+          FORGE_URL: ${{ github.server_url }}
+          REPOSITORY: ${{ github.repository }}
+          TOKEN: ${{ github.token }}
+        run: |
+          # The token goes to git through the environment, never in a command line nor in the address of origin:
+          # printf is a builtin of bash, so no process shows it.
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.${FORGE_URL}/.extraHeader" GIT_TERMINAL_PROMPT=0
+          export GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git init -q registry
+          cd registry
+          git fetch -q --depth 1 "${FORGE_URL}/${REPOSITORY}.git" "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+          [ -f zerla.toml ] || { echo "no zerla.toml: Zerla itself, not a registry: nothing to check"; exit 0; }
+          unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+          python3 tools/registry.py check zerla.toml

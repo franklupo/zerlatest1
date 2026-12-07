@@ -5,7 +5,9 @@
 on:
   issues:
     # reopened: a request closed by the bot (too many open requests, or answered) runs again, once per reopen.
-    types: [opened, reopened]
+    # labeled: the label `approved` of a maintainer lets a request that waits go on ([access] of zerla.toml); any
+    # other label starts nothing (the `if` of the job).
+    types: [opened, reopened, labeled]
 # No concurrency group: on GitHub a group keeps one waiting run and cancels the others, and a request is never
 # dropped. Two runs that write main meet in the push: the bot puts its commit on top of main and tries again. The
 # site is written by the last request of a burst, not by each one, and a request of a user with 5 older open
@@ -18,6 +20,7 @@ permissions:
   issues: write
 jobs:
   request:
+    if: github.event.action != 'labeled' || github.event.label.name == 'approved'
     runs-on: ubuntu-latest
     steps:
       - name: The request

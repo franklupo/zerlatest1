@@ -25,8 +25,14 @@ class Workflows(BotTest):
 
     def test_reopened_runs_the_request(self):
         wf = workflow("request")
-        self.assertIn("types: [opened, reopened]", wf)
+        self.assertIn("types: [opened, reopened", wf)
         self.assertIn("ISSUE_ACTION: ${{ github.event.action }}", wf)
+
+    def test_the_label_approved_runs_the_request(self):
+        # v0.3.16: [access], a maintainer approves a request that waits with the label `approved`; no other label runs.
+        wf = workflow("request")
+        self.assertIn("types: [opened, reopened, labeled]", wf)
+        self.assertIn("if: github.event.action != 'labeled' || github.event.label.name == 'approved'", wf)
 
     def test_the_token_goes_by_the_environment(self):
         for name in ("request", "scan", "stats", "update"):
@@ -139,3 +145,16 @@ class Update(BotTest):
         r2.api = api_other
         with self.assertRaises(r2.HostError):
             r2.update()
+
+
+class CheckWorkflow(BotTest):
+    # check.yml (v0.3.16): the check of zerla.toml on a pull request or a push that changes it, in a registry only.
+    def test_it_runs_the_check_when_zerla_toml_changes(self):
+        wf = workflow("check")
+        on = wf[wf.index("\non:"):wf.index("\npermissions:")]
+        self.assertIn("push:\n    paths: [zerla.toml]", on)
+        self.assertIn("pull_request:\n    paths: [zerla.toml]", on)
+        self.assertIn('[ -f zerla.toml ] || {', wf, "Zerla itself has no zerla.toml: nothing to check")
+        self.assertIn("python3 tools/registry.py check zerla.toml", wf)
+        self.assertNotIn("secrets.", wf, "the check needs no secret")
+        self.assertIn("contents: read", wf)

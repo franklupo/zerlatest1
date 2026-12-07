@@ -42,7 +42,22 @@ pages = "https://packages.acme.example" # where the branch "pages" is served
 ```
 
 Every key, its default and what it changes: [configuration](configuration.md). Until this file is on `main`, the
-workflows start and stop at once: nothing runs.
+workflows start and stop at once: nothing runs. Check it before you push, with Python 3.11 or later and nothing else:
+
+```shell
+python tools/registry.py check
+```
+
+It lists every problem with its key and its value. `check.yml` runs the same check on every pull request and push that
+changes `zerla.toml`, and the round opens an issue `config error` for the maintainers when it finds one.
+
+To ask the maintainers before a new name or a new version is taken, write `[access]`
+([configuration](configuration.md#access)): `register = "approval"` or `"members"`, `versions = "approval"`, and the
+owners that never wait in `allow`. **Who approves: whoever you give triage or write on the registry repository** (on
+GitHub, Triage or more in the collaborators or a team; on Forgejo and Gitea, Write, or the owner, or a team that writes
+to it): the bot reads that permission from the host, so its token must read the collaborators of the registry (an
+admin of the registry on Forgejo and Gitea, or the teams of the organization). `maintainers` of `[registry]` only says
+who is mentioned; it grants nothing.
 
 The first round writes the `README.md` of the registry from `zerla.toml`, in place of the README of Zerla the template
 brought: the title (or `name`), the `tagline`, the link to `pages`, how to publish ([publish](publish.md)), how to use

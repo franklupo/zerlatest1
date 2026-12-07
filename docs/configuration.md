@@ -6,6 +6,28 @@
 `zerla.toml`, at the root of the registry, is the only file to write. Where the registry runs (the host, the
 repository) comes from the workflow, never from here. A push that changes it writes the site again at once.
 
+## Checking it
+
+```shell
+python tools/registry.py check            # zerla.toml of this folder
+python tools/registry.py check path/to/zerla.toml
+```
+
+It reads only the file: no network, no token, no workflow. It prints every problem, one line each with the key and
+the value (`` `store` of [archives] is "archives" or "registry", not 's3' ``), and ends with 1 on any, 0 and
+`no problem` when the file is right. Every table and key of this page is checked: an unknown table or key, a wrong
+type, a value out of its list, an address that is not one, a `logo` the registry does not have.
+
+`check.yml` runs it on every pull request and push that changes `zerla.toml`, in a registry only (Zerla itself has no
+`zerla.toml`, and there it ends at once), on GitHub, Forgejo and Gitea alike, with the token of the workflow. A
+pull request whose check is red shows the problems before the change reaches `main`.
+
+The round of the tags checks it too, first. Every problem is an error of the round (the job fails, as before), and
+the bot opens one issue for the maintainers, `zerla.toml has errors`, labelled `config error`: the problems, and a
+mention of each account of `maintainers`. It updates that issue, with a comment, when the problems change, and the
+round after the fix closes it. A file the bot cannot run with (not TOML, `[registry]` without a right `name` or
+`pages`, an unknown `api` or `store`) stops every command; the round still opens the issue first.
+
 ## `[registry]`
 
 | Key | Default | What it changes |
@@ -15,7 +37,7 @@ repository) comes from the workflow, never from here. A push that changes it wri
 | `official` | `""` | a prefix only the owner of the registry publishes (`maola/pkg/` for Maola); `""` for none |
 | `api` | from the host | the API of the host: `"github"` or `"forgejo"` (`"gitea"` the same). Write it only for a GitHub Enterprise Server, whose address says nothing: `github.com` and `<name>.ghe.com` are GitHub, any other host Forgejo and Gitea |
 | `language` | `{ name = "Maola", url = "https://github.com/maola-lang/maola" }` | the language of the packages, named by the README of the registry ("A registry of packages for ...") and the site (the default heading, the footer, the version of the language a package needs). A wrong one is an error of the round, and Maola takes its place |
-| `maintainers` | `[]` | user names of the host, without `@`: the issue the bot opens for the maintainers (an archive to create by hand) mentions each one, in its body and in every update, so the host mails them; empty, only who watches the repository is told. An entry with `@` or a space is an error of the job, and is not mentioned |
+| `maintainers` | `[]` | user names of the host, without `@`: the issues the bot opens for the maintainers (an archive to create by hand, `zerla.toml` wrong) mention each one, in their body and in every update, and a request that waits for an approval ([`[access]`](#access)) mentions them once, so the host mails them; empty, only who watches the repository is told. It grants nothing: who approves is read from the host. An entry with `@` or a space is an error of the job, and is not mentioned |
 
 ## `[manifest]`
 
@@ -187,6 +209,54 @@ command starts with `maola `, and the page shows the line for `[dependencies]` o
 `[manifest]` is `maola.toml`.
 
 `examples/` has the `zerla.toml` of a registry of Maola, of Cargo crates and of npm packages.
+
+## `[access]`
+
+Who registers a name and publishes a version without waiting for the maintainers. Without `[access]`, everybody: a
+registry changes nothing.
+
+```toml
+[access]
+register = "open"     # open | approval | members
+versions = "open"     # open | approval
+allow = []            # owners that never wait: "corsinvest.it", "github.com/franklupo"
+```
+
+| Key | Default | What it changes |
+|---|---|---|
+| `register` | `"open"` | `"open"`: a `register` goes on at once. `"approval"`: a `register` of an owner not in `allow` waits for a maintainer. `"members"`: only the owners in `allow` register; any other is refused, with ``only the owners in `allow` of [access] register names in this registry`` |
+| `versions` | `"open"` | `"approval"`: every version of an owner not in `allow`, of a `version` request or of a `register`, waits for a maintainer |
+| `allow` | `[]` | the owners that never wait, written as a name writes its owner: a domain (`"acme.example"`, for `acme.example/db`) or the host and an account (`"github.com/anna"`, for `github.com/anna/db`), in lower case |
+
+An official name (`official` of `[registry]`) never waits. A wrong `[access]` is an error of the round, and until it
+is fixed everything waits: `register` and `versions` are `"approval"`, and nobody is in `allow`.
+
+A request that waits gets the label `waiting`, one answer, `waiting for the approval of the maintainers: this request
+goes on by itself once they approve it`, and one comment that mentions the accounts of `maintainers`. The checks of a
+`register` run first: a `register` the bot would refuse is refused at once, and never waits. A version that waits is
+listed, `waits for approval: <name> <version> (commit <12 characters>)`; nothing is written for its tag, and no try
+is counted. Waiting requests count toward the 5 open requests of a user: an author cannot fill the issues of the
+maintainers.
+
+**Who approves**: whoever you give triage or write on the registry repository. A maintainer approves by putting the
+label `approved` on the request; the bot reads who put it from the host (the timeline of the issue: on GitHub the
+event `labeled` and its `actor`, on Forgejo and Gitea the label event and its user), and asks the host the permission
+of that account on the registry repository (`/collaborators/<user>/permission`: on GitHub `role_name` triage,
+write, maintain or admin, or `permission` write or admin; on Forgejo and Gitea `permission` write or admin, or, when
+the bot is not an admin of the registry, its owner or a team of its organization that writes to it). A label put by
+anyone else is ignored and taken off. When the host does not say (the token of the bot may not read the permission),
+the label does not count yet, stays, and a later run reads it again. `maintainers` grants nothing. A maintainer
+refuses a request by closing it.
+
+The label starts the request again at once (`request.yml` runs on `labeled`, for the label `approved` only), and every
+round runs again each open request that waits and has it. What an approval covers:
+
+- a `register`: the name;
+- versions: the ones the bot listed on that issue before the label was put, each at the commit listed. A tag pushed
+  after the label, or a tag moved to another commit, is listed again and waits for a new approval: take the label
+  off and put it again.
+
+Without a request, the round publishes no version that waits: an author opens `version <name>`.
 
 ## `[update]`
 

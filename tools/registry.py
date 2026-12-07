@@ -6,20 +6,36 @@
 #   issue           handles the issue of the event (register <name> / version <name>)
 #   scan [name]     finds the new tags of the registered packages and publishes them
 #   update          opens a pull request with the newest version of Zerla
+#   check [path]    the problems of zerla.toml (by default the one of the folder), exit 1 on any; no network
 #   index           writes the branch "pages": config.json, search.json, index/<name>.json
 import base64, datetime, hashlib, http.client, io, ipaddress, shutil, json, os, re, socket, ssl, subprocess, sys, tempfile, threading, time, tomllib, unicodedata, urllib.error, urllib.parse, urllib.request, zipfile
 
 # tools/manifest.py, next to this file: the manifest of a package as [manifest] of zerla.toml says.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import manifest as manifests  # noqa: E402
+# tools/config.py: what each key of zerla.toml may be, for the round and for `check`.
+import config as configs  # noqa: E402
+from config import HIDDEN, JOINERS, MAX_MARKS, hidden_character, visible, shown_value  # noqa: E402
+
+# `check [path]`: the problems of zerla.toml, before anything of a workflow is read. No network, no token.
+if __name__ == "__main__" and sys.argv[1:2] == ["check"]:
+    sys.exit(configs.check(*sys.argv[2:3]))
 
 # Where the registry runs: from the workflow (github.server_url, github.repository), the same on GitHub, Forgejo
 # and Gitea; what it is: zerla.toml at the root, the only file to write after the clone.
 FORGE = os.environ["FORGE_URL"].rstrip("/")
 TOKEN = os.environ["ZERLA_BOT_TOKEN"]
 ORG, REGISTRY = os.environ["REGISTRY_REPOSITORY"].split("/")
-with open(os.path.join(os.getcwd(), "zerla.toml"), "rb") as config_file:
-    CONFIG = tomllib.load(config_file)
+# FATAL: the problems of zerla.toml the bot cannot run with (not TOML, [registry] without a right name or pages, an
+# unknown api or store). The bot then stands on what it can read, and the round only tells the maintainers and fails.
+try:
+    with open(os.path.join(os.getcwd(), "zerla.toml"), "rb") as config_file:
+        CONFIG = tomllib.load(config_file)
+    FATAL = configs.fatal(CONFIG)
+except tomllib.TOMLDecodeError as error:
+    CONFIG, FATAL = {}, [f"zerla.toml is not TOML: {error}"]
+if FATAL:
+    CONFIG = configs.standing(CONFIG, REGISTRY)
 PAGES = CONFIG["registry"]["pages"].rstrip("/")
 # The API the bot speaks: GitHub on github.com and on GitHub Enterprise Cloud (<name>.ghe.com); a GitHub Enterprise
 # Server is named by `api = "github"` in [registry] of zerla.toml, since its address says nothing. Anywhere else the
@@ -27,8 +43,6 @@ PAGES = CONFIG["registry"]["pages"].rstrip("/")
 FORGE_HOST = (urllib.parse.urlparse(FORGE).hostname or "").lower()
 API_KIND = CONFIG["registry"].get("api") or (
     "github" if FORGE_HOST == "github.com" or FORGE_HOST.endswith(".ghe.com") else "forgejo")
-if API_KIND not in ("github", "forgejo", "gitea"):
-    raise SystemExit(f"zerla.toml: `api` of [registry] is \"github\", \"forgejo\" or \"gitea\", not {API_KIND!r}")
 GITHUB = API_KIND == "github"
 # The address of the API, and of the uploads of GitHub (a release gives its own upload_url, this is the fallback).
 if not GITHUB:
@@ -43,8 +57,6 @@ else:
 # default on Forgejo and Gitea: a token that may write to them, ZERLA_BOT_TOKEN), or "registry", the releases of this
 # repository itself (the default on GitHub: the token of the workflow writes there, no other repository is made).
 STORE = CONFIG.get("archives", {}).get("store") or ("registry" if GITHUB else "archives")
-if STORE not in ("archives", "registry"):
-    raise SystemExit(f"zerla.toml: `store` of [archives] is \"archives\" or \"registry\", not {STORE!r}")
 # The archives: <name>-archive-001, 002, ...; their limits in zerla.toml, the closed ones in archives.toml. A package
 # keeps the archive of its first version, until its release has RELEASE_FILES versions or the archive closes.
 ARCHIVE_PREFIX = CONFIG["registry"]["name"] + "-archive-"
@@ -946,36 +958,9 @@ def check_names(problems, sections, c_libraries):
             problems.append(Refused(f"the version of `{visible(lib)}` in [{src('c-dependencies')}] has a space"))
 
 
-# The categories of Unicode no value of maola.toml shows: controls (Cc), format characters (Cf: the marks that turn
-# text right to left, U+202A-202E, U+2066-2069, U+200E, U+200F and U+061C, the zero width space U+200B, U+FEFF) and
-# the separators of lines and paragraphs. A page that shows such a value can show another text than the one read: a
-# name, an address.
-HIDDEN = ("Cc", "Cf", "Zl", "Zp")
-# The format characters a text needs: the zero width non-joiner and joiner of Persian, of the Indic scripts and of
-# the sequences of emoji. They join or part letters, they never turn the text.
-JOINERS = {"\u200c", "\u200d"}
-# The one field that may have more lines: a description, its newlines \n (a \r\n is read as \n).
+# The one field that may have more lines: a description, its newlines \n (a \r\n is read as \n). HIDDEN, JOINERS,
+# hidden_character() and visible() are in tools/config.py, shared with the checks of zerla.toml.
 MULTILINE = {"package.description"}
-
-
-# The most characters a refusal names in one field; the others are counted.
-MAX_MARKS = 5
-
-
-def hidden_character(text, allowed=frozenset()):
-    # Every distinct character of the text no page should show, as U+XXXX in the order met, at most MAX_MARKS and
-    # then how many more; None when there is none. One fix then removes them all.
-    found = list(dict.fromkeys(c for c in text if unicodedata.category(c) in HIDDEN and c not in JOINERS
-                               and c not in allowed))
-    if not found:
-        return None
-    marks = ", ".join(f"U+{ord(c):04X}" for c in found[:MAX_MARKS])
-    return marks + (f" and {len(found) - MAX_MARKS} more" if len(found) > MAX_MARKS else ""), len(found)
-
-
-def visible(text):
-    # A text of the author quoted in an answer, each hidden character a ?: the answer never carries one.
-    return "".join("?" if unicodedata.category(c) in HIDDEN else c for c in text)
 
 
 def check_characters(problems, manifest, package, sections, c_libraries):
@@ -1216,12 +1201,21 @@ ARCHIVE_LABEL = "archive needed"
 WAITING_LABEL = "waiting"
 WAITING = "waiting: this request will go on by itself, nothing to do"
 REPOSITORY_WAITING = "waiting: this request goes on by itself once the repository can be read"
-LABEL_COLORS = {ARCHIVE_LABEL: "#d93f0b", WAITING_LABEL: "#fbca04"}
+# The issue for the maintainers while zerla.toml is wrong (tell_config).
+CONFIG_MARK = "<!-- zerla: config error -->"
+CONFIG_LABEL = "config error"
+LABEL_COLORS = {ARCHIVE_LABEL: "#d93f0b", WAITING_LABEL: "#fbca04", CONFIG_LABEL: "#b60205"}
 # The next archive the host refused to create in this run, with why: asked once a run, not once a package.
 REFUSED_CREATE = {}
 # The account of the bot, read once: the issue for the maintainers is the one it opened.
 BOT = {}
-USER_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+USER_NAME = configs.USER_NAME
+
+
+class ApprovalWait(Exception):
+    # [access] versions = "approval": a version of an owner not in `allow` waits for the maintainers. Nothing is
+    # written for its tag, no try is counted; its request lists it, and an approval publishes it.
+    pass
 
 
 class ArchiveWait(Exception):
@@ -1385,67 +1379,23 @@ def check_archives():
 
 
 def maintainers():
-    # [registry] maintainers of zerla.toml: the accounts the issue for the maintainers mentions, so the host mails them.
+    # [registry] maintainers of zerla.toml: the accounts the issues for the maintainers mention, so the host mails them.
     names = CONFIG["registry"].get("maintainers", [])
+    problems = configs.maintainers_problems(names)
+    config_errors(problems)
     if not isinstance(names, list):
-        ERRORS.append("zerla.toml: `maintainers` of [registry] is not a list of user names")
         return []
-    bad = [n for n in names if not isinstance(n, str) or not USER_NAME.fullmatch(n)]
-    if bad:
-        ERRORS.append(f"zerla.toml: `maintainers` of [registry] has what is not a user name (no @, no space): "
-                      f"{', '.join(map(str, bad))}")
-    return [n for n in names if n not in bad]
+    return [n for n in names if isinstance(n, str) and USER_NAME.fullmatch(n)]
 
 
 # [use] commands of zerla.toml: the commands that add a package of this registry to a project, shown by the site on
-# the page of each package and by the README of the registry. Without [use], the command of Maola.
-USE_DEFAULT = [{"label": "Maola", "run": "maola deps add {name}"}]
-USE_MOST = 10
-# The placeholders of a command: the name of the package, a version of it, the site and the name of the registry.
-USE_PLACEHOLDERS = ("name", "version", "pages", "registry")
-PLACEHOLDER = re.compile(r"\{(" + "|".join(USE_PLACEHOLDERS) + r")\}")
-
-
-def shown_value(value):
-    # A value of zerla.toml quoted in an error: as Python writes it, at most 80 characters.
-    text = repr(value)
-    return text if len(text) <= 80 else text[:77] + "..."
-
-
-def use_problems(use):
-    # What is wrong in [use] of zerla.toml: one line each, nothing when it is right.
-    if not isinstance(use, dict):
-        return [f"[use] is a table, not {shown_value(use)}"]
-    commands = use.get("commands")
-    if not isinstance(commands, list) or not commands:
-        return [f"`commands` of [use] is a list of 1 to {USE_MOST} tables with `label` and `run`, not "
-                f"{shown_value(commands)}"]
-    if len(commands) > USE_MOST:
-        return [f"`commands` of [use] has {len(commands)} commands, at most {USE_MOST}"]
-    problems = []
-    names = ", ".join(f"{{{p}}}" for p in USE_PLACEHOLDERS[:-1]) + f" and {{{USE_PLACEHOLDERS[-1]}}}"
-    for number, command in enumerate(commands, 1):
-        where = f"`commands` {number} of [use]"
-        if not isinstance(command, dict):
-            problems.append(f"{where} is a table with `label` and `run`, not {shown_value(command)}")
-            continue
-        other = sorted(set(command) - {"label", "run"})
-        if other:
-            problems.append(f"{where} has a key other than `label` and `run`: {', '.join(map(visible, other))}")
-            continue
-        for key in ("label", "run"):
-            value = command.get(key)
-            if not isinstance(value, str) or not value.strip():
-                problems.append(f"`{key}` of {where} is a non-empty text, not {shown_value(value)}")
-            elif key == "run" and ("\n" in value or "\r" in value):
-                problems.append(f"`{key}` of {where} is one line, not {shown_value(value)}")
-            elif mark := hidden_character(value):
-                marks, count = mark
-                what = "a control or invisible character" if count == 1 else "control or invisible characters"
-                problems.append(f"`{key}` of {where} has {what}, {marks}: write it without")
-            elif key == "run" and (bad := re.search(r"\{[^{}]*\}|[{}][^{}\s]*", PLACEHOLDER.sub("", value))):
-                problems.append(f"`{key}` of {where} has {bad[0]}: the placeholders are {names}")
-    return problems
+# the page of each package and by the README of the registry. Without [use], the command of Maola. The checks of
+# every table of zerla.toml are in tools/config.py.
+USE_DEFAULT = configs.USE_DEFAULT
+USE_MOST = configs.USE_MOST
+USE_PLACEHOLDERS = configs.USE_PLACEHOLDERS
+PLACEHOLDER = configs.PLACEHOLDER
+use_problems = configs.use_problems
 
 
 def use_commands():
@@ -1501,25 +1451,8 @@ def src(where):
 
 
 # [registry] language of zerla.toml: the language of the packages, named by the README of the registry and the site.
-LANGUAGE_DEFAULT = {"name": "Maola", "url": "https://github.com/maola-lang/maola"}
-
-
-def language_problems(value):
-    if not isinstance(value, dict):
-        return [f"`language` of [registry] is a table with `name` and `url`, not {shown_value(value)}"]
-    problems = []
-    other = sorted(set(value) - {"name", "url"})
-    if other:
-        problems.append(f"`language` of [registry] has a key other than `name` and `url`: {', '.join(map(visible, other))}")
-    name = value.get("name")
-    if not isinstance(name, str) or not name.strip() or hidden_character(name) or len(name) > 50:
-        problems.append(f"`name` of `language` of [registry] is a text of one line, at most 50 characters, not "
-                        f"{shown_value(name)}")
-    url = value.get("url")
-    if (not isinstance(url, str) or not url.startswith("https://") or re.search(r"[\s\x00-\x1f\x7f]", url)
-            or len(url) > 300):
-        problems.append(f"`url` of `language` of [registry] is an https:// address, not {shown_value(url)}")
-    return problems
+LANGUAGE_DEFAULT = configs.LANGUAGE_DEFAULT
+language_problems = configs.language_problems
 
 
 def language():
@@ -1572,13 +1505,61 @@ def issue_list(state, labels="", creator=""):
     return (i for i in api_list(issues_path(state, labels, creator)) if "pull_request" not in i)
 
 
-def archive_issue():
-    # The open issue the bot wrote for the maintainers, or None: its mark, and its author the bot.
+def bot_issue(mark):
+    # The open issue the bot wrote for the maintainers with this mark, or None: its mark, and its author the bot.
     me = bot_login()
     for item in issue_list("open"):
-        if ARCHIVE_MARK in (item.get("body") or "") and (item.get("user") or {}).get("login") == me:
+        if mark in (item.get("body") or "") and (item.get("user") or {}).get("login") == me:
             return item
     return None
+
+
+def archive_issue():
+    return bot_issue(ARCHIVE_MARK)
+
+
+def write_bot_issue(found, title, parts, label):
+    # Opens the issue for the maintainers, or updates it when what it says changed: its body, and a comment that
+    # mentions the maintainers again, so the host mails them. Never two issues of one mark.
+    mentions = " ".join(f"@{n}" for n in maintainers())
+    if mentions:
+        parts = parts + [f"For {mentions}."]
+    body = "\n\n".join(parts)
+    if found is None:
+        created = api("POST", f"/repos/{ORG}/{REGISTRY}/issues", {"title": title, "body": body})
+        set_label(created["number"], label, True, [])
+    elif found.get("body") != body or found.get("title") != title:
+        api("PATCH", f"/repos/{ORG}/{REGISTRY}/issues/{found['number']}", {"title": title, "body": body})
+        # Two runs that update the issue together say it once: the note goes through the dedup of comment().
+        note = f"updated: {title}" + (f"\n\nFor {mentions}." if mentions else "")
+        comment(found["number"], note, close=False, fence=False, last=True)
+
+
+def tell_config(problems):
+    # One issue for the maintainers while the round finds zerla.toml wrong, labelled `config error`: every problem,
+    # with its key and its value. Updated when the problems change, closed by the round once the file is right. The
+    # job still fails on the problems: this issue is how the maintainers hear of it.
+    try:
+        found = bot_issue(CONFIG_MARK)
+        if not problems:
+            if found:
+                comment(found["number"], "zerla.toml is right again: closed by the bot", close=True)
+            return
+        parts = [CONFIG_MARK, "The round of the tags found these problems in `zerla.toml`; until they are fixed the "
+                              "round fails, and what they touch waits. `python tools/registry.py check` lists them "
+                              "too (docs/configuration.md). The round after the fix closes this issue.",
+                 fenced("\n".join(problems))]
+        write_bot_issue(found, "zerla.toml has errors", parts, CONFIG_LABEL)
+    except Exception as error:
+        ERRORS.append(f"the issue for the maintainers about zerla.toml is not written: {failure(error)}")
+
+
+def check_config():
+    # The round: every problem of zerla.toml is an error of the round, said once, and is in the issue for the
+    # maintainers. FATAL holds the problems the bot cannot run with; it stops after this.
+    problems = list(FATAL) if FATAL else configs.problems(CONFIG, ROOT)
+    config_errors(problems)
+    tell_config(problems)
 
 
 def tell_maintainers(need, wrong, close):
@@ -1592,7 +1573,6 @@ def tell_maintainers(need, wrong, close):
             if found:
                 comment(found["number"], "the archives are in order now: closed by the bot", close=True)
             return
-        mentions = " ".join(f"@{n}" for n in maintainers())
         title = f"needs {need['name']}" if need else "archives: names that cannot be used"
         parts = [ARCHIVE_MARK]
         if need:
@@ -1606,17 +1586,7 @@ def tell_maintainers(need, wrong, close):
             parts += ["These repositories have the name of an archive and are not one: the bot never writes to them. "
                       "Rename or delete them, or make them usable:",
                       "\n".join(f"- `{ORG}/{n}`: {why}" for n, why in sorted(wrong.items()))]
-        if mentions:
-            parts.append(f"For {mentions}.")
-        body = "\n\n".join(parts)
-        if found is None:
-            created = api("POST", f"/repos/{ORG}/{REGISTRY}/issues", {"title": title, "body": body})
-            set_label(created["number"], ARCHIVE_LABEL, True, [])
-        elif found.get("body") != body or found.get("title") != title:
-            api("PATCH", f"/repos/{ORG}/{REGISTRY}/issues/{found['number']}", {"title": title, "body": body})
-            # Two runs that update the issue together say it once: the note goes through the dedup of comment().
-            note = f"updated: {title}" + (f"\n\nFor {mentions}." if mentions else "")
-            comment(found["number"], note, close=False, fence=False, last=True)
+        write_bot_issue(found, title, parts, ARCHIVE_LABEL)
     except Exception as error:
         ERRORS.append(f"the issue for the maintainers is not written: {failure(error)}")
 
@@ -1652,6 +1622,171 @@ def set_label(number, name, on, labels=None):
     elif not on and there:
         which = urllib.parse.quote(name, safe="") if GITHUB else there["id"]
         api("DELETE", f"/repos/{ORG}/{REGISTRY}/issues/{number}/labels/{which}")
+
+
+# [access] of zerla.toml: who registers a name and publishes a version without waiting for the maintainers. A
+# request that waits is labelled `waiting`, answered once, and mentions [registry] maintainers once; it goes on when
+# the label `approved` is put on it by an account with triage or write on the registry repository, read from the
+# host. A maintainer refuses it by closing the issue.
+APPROVED_LABEL = "approved"
+LABEL_COLORS[APPROVED_LABEL] = "#0e8a16"
+APPROVAL_WAITING = "waiting for the approval of the maintainers: this request goes on by itself once they approve it"
+APPROVAL_LINE = re.compile(r"waits for approval: (\S+) (\S+) \(commit ([0-9a-f]{12})\)")
+APPROVAL_ASK = "approve this request with the label `approved`, or refuse it by closing the issue"
+# Who approves: triage or more on the registry repository (GitHub's role_name), or write (the permission of every host).
+TRIAGE = ("triage", "write", "maintain", "admin", "owner")
+# The versions an approval covers, by name: {version: the first 12 characters of its commit}.
+APPROVED = {}
+
+
+def access_config():
+    # [access] with its defaults; a wrong one is an error of the round, and everything waits for the maintainers.
+    found, problems = configs.access(CONFIG)
+    config_errors(problems)
+    return found
+
+
+def name_owner(name):
+    # The owner of a name, as `allow` of [access] writes it: the host and the account for a name under the host of the
+    # registry (github.com/anna), else the domain (acme.example).
+    if name.startswith(HOST + "/"):
+        return "/".join(name.split("/")[:2])
+    return name.split("/")[0]
+
+
+def needs_approval(kind, name):
+    # kind: "register" or "versions". An official name never waits: only the owner of the registry publishes it.
+    if official_name(name):
+        return False
+    access = access_config()
+    return access[kind] == "approval" and name_owner(name) not in access["allow"]
+
+
+def approval_line(name, version, commit):
+    return f"waits for approval: {name} {version} (commit {commit[:12]})"
+
+
+def register_waits(name, package):
+    # What a register that waits for approval lists: its tags, when versions wait too, so one approval covers both.
+    if not needs_approval("versions", name):
+        return []
+    directory = package.get("directory", "")
+    prefix = directory.strip("/") + "/v" if directory else "v"
+    found = []
+    for tag, commit in remote_tags(package).items():
+        version = tag[len(prefix):]
+        if (tag.startswith(prefix) and version[:1].isdigit() and "/" not in version
+                and semver_problem(version) is None):
+            found.append((version, commit))
+    return [approval_line(name, v, c) for v, c in sorted(found, key=lambda e: version_key(e[0]))]
+
+
+def wait_for_approval(number, lines):
+    # The request waits: its new lines and the neutral answer, once; the maintainers mentioned, once per request (not
+    # fenced, so the host mails them); the label waiting. Nothing counts a try.
+    said = said_lines(number)
+    new = [line for line in lines if line not in said]
+    if APPROVAL_WAITING not in said:
+        new.append(APPROVAL_WAITING)
+    if new:
+        comment(number, "\n".join(new), close=False)
+    mentions = " ".join(f"@{n}" for n in maintainers())
+    if mentions and not any(APPROVAL_ASK in line for line in said):
+        comment(number, f"For {mentions}: {APPROVAL_ASK}.", close=False, fence=False)
+    try:
+        set_label(number, WAITING_LABEL, True)
+    except Exception as error:
+        print(f"warning: the label {WAITING_LABEL} is not on issue {number}: {failure(error)}", file=sys.stderr)
+
+
+def may_approve(user):
+    # True when the account has triage or write on the registry repository, False when it has less, None when the host
+    # does not say (the label then counts at a later run). GitHub: role_name, or permission; Forgejo and Gitea:
+    # permission, or, when the bot is not an admin of the registry (403), its owner or a team that writes to it.
+    path = f"/repos/{ORG}/{REGISTRY}/collaborators/{urllib.parse.quote(user)}/permission"
+    try:
+        found = api("GET", path)
+        if found is None:
+            return False
+        return found.get("role_name") in TRIAGE or found.get("permission") in TRIAGE
+    except HostError as error:
+        if GITHUB or error.code != 403:
+            print(f"warning: the permission of {user} cannot be read: {failure(error)}", file=sys.stderr)
+            return None
+    except Exception as error:
+        print(f"warning: the permission of {user} cannot be read: {failure(error)}", file=sys.stderr)
+        return None
+    if user.lower() == ORG.lower():
+        return True
+    try:
+        teams = api("GET", f"/repos/{ORG}/{REGISTRY}/teams") or []
+        return any(team_writes(team) and in_team(team, user) for team in teams)
+    except Exception as error:
+        print(f"warning: the teams of the registry cannot be read: {failure(error)}", file=sys.stderr)
+        return None
+
+
+def approval_of(number, labels=None):
+    # When the request was approved, or None. The label `approved` is on the issue, and the account that put it there
+    # last (the timeline: GitHub "labeled" and its actor, Forgejo and Gitea the type "label" and its user) may approve.
+    # A label put by anyone else is ignored, and taken off when the bot may.
+    if labels is None:
+        labels = (api("GET", f"/repos/{ORG}/{REGISTRY}/issues/{number}") or {}).get("labels") or []
+    if not any(l.get("name") == APPROVED_LABEL for l in labels):
+        return None
+    last = None
+    try:
+        for event in api_list(f"/repos/{ORG}/{REGISTRY}/issues/{number}/timeline"):
+            if (event.get("label") or {}).get("name") != APPROVED_LABEL or not event.get("created_at"):
+                continue
+            if event.get("event") == "labeled" or (event.get("type") == "label" and event.get("body") == "1"):
+                when = moment(event["created_at"])
+                if last is None or when >= last[0]:
+                    last = (when, ((event.get("actor") or event.get("user")) or {}).get("login", ""))
+    except Exception as error:
+        print(f"warning: the timeline of issue {number} cannot be read: {failure(error)}", file=sys.stderr)
+        return None
+    if last is None or not last[1]:
+        return None
+    allowed = may_approve(last[1])
+    if allowed is None:
+        return None
+    if not allowed:
+        print(f"issue {number}: the label {APPROVED_LABEL} of {last[1]} is ignored: no triage or write on the registry")
+        try:
+            set_label(number, APPROVED_LABEL, False, labels)
+        except Exception as error:
+            print(f"warning: the label {APPROVED_LABEL} stays on issue {number}: {failure(error)}", file=sys.stderr)
+        return None
+    return last[0]
+
+
+def covered(number, approved):
+    # The versions an approval covers: the ones the bot listed as waiting on the issue before the label, each at its
+    # commit. A version listed later, or a tag that moved, waits for another approval.
+    found = {}
+    for c in comments(number, every=True):
+        if c.get("created_at") and moment(c["created_at"]) > approved:
+            continue
+        for line in (c.get("body") or "").splitlines():
+            if match := APPROVAL_LINE.fullmatch(line.strip()):
+                found.setdefault(match[1], {})[match[2]] = match[3]
+    return found
+
+
+def run_approved():
+    # The round: every open request that waits and carries the label `approved` runs again, as its own run would.
+    try:
+        items = [i for i in open_requests()
+                 if {WAITING_LABEL, APPROVED_LABEL} <= {l.get("name") for l in i.get("labels") or []}]
+    except Exception as error:
+        print(f"warning: the approved requests cannot be read: {failure(error)}", file=sys.stderr)
+        return
+    for item in items:
+        try:
+            request(str(item["number"]))
+        except Exception as error:
+            ERRORS.append(f"issue {item['number']}: {failure(error)}")
 
 
 def release_of(archive, name):
@@ -2003,7 +2138,9 @@ def new_result():
     # waiting: the versions that wait for an archive (ArchiveWait); the author is told only WAITING.
     # unreadable: "<name>: <why>", the package whose repository cannot be read now (deleted, moved to another owner):
     # its tags wait for it, and a request waits with them.
-    return {"published": [], "refused": [], "failed": [], "notes": [], "others": [], "waiting": [], "unreadable": []}
+    # approval: "<name> <version> <commit>", the versions that wait for the approval of the maintainers ([access]).
+    return {"published": [], "refused": [], "failed": [], "notes": [], "others": [], "waiting": [], "unreadable": [],
+            "approval": []}
 
 
 def scan(only=None):
@@ -2312,6 +2449,8 @@ def publish(name, package, directory, tag, version, seen, result):
         if twin:
             raise Refused(f"{version} and the published {twin} differ only in case, or in . and -: the page and a "
                           f"disk that ignores case read them as one version. Tag another version")
+        if needs_approval("versions", name) and APPROVED.get(name, {}).get(version) != seen[:12]:
+            raise ApprovalWait("the approval of the maintainers, [access] versions")
         with tempfile.TemporaryDirectory() as checkout:
             commit, date, data, files_hash, files = read_tag(checkout, package, directory, name, tag, version)
             manifest = read_manifest(files)
@@ -2336,6 +2475,9 @@ def publish(name, package, directory, tag, version, seen, result):
         refuse(name, tag, version, seen, str(reason), result, reason.waits_for)
     except Unreadable as error:
         failed(name, tag, version, seen, str(error), result, counts=True)
+    except ApprovalWait as wait:
+        result["approval"].append(f"{name} {version} {seen[:12]}")
+        print(f"{name} {version} waits: {wait}")
     except ArchiveWait as wait:
         # Not the author's: the maintainers have their issue (or, for a wrong [manifest], the error of the round),
         # and the round publishes it once the archive exists. Nothing is written for the tag, and no try is counted.
@@ -3558,7 +3700,8 @@ def registered_by(name):
     return f" by #{found[1]}" if found else ""
 
 
-def register(name, official, fields, user, number=""):
+def register(name, official, fields, user, number="", dry=False):
+    # dry: every check, nothing written; the package it would register.
     clash = name_clash(name)
     if clash:
         raise Refused(clash)
@@ -3591,6 +3734,8 @@ def register(name, official, fields, user, number=""):
     # package is the owner of the repository, not the account that opened the issue (a member of its team).
     package = {"name": name, "repository": address, "repository_id": found["id"], "directory": directory,
                "owner": found["owner"]["login"]}
+    if dry:
+        return package
     write_package(name, package)
     commit_main(f"Register {name}" + (f" (#{number})" if number else ""), register=package)
     return package
@@ -3635,6 +3780,12 @@ def answer(number, name, result, registered_as=None):
             set_label(number, WAITING_LABEL, True)
         except Exception as error:
             print(f"warning: the label {WAITING_LABEL} is not on issue {number}: {failure(error)}", file=sys.stderr)
+        return
+    if result["approval"]:
+        # Versions of an owner not in `allow` of [access]: listed, each with its commit, for the maintainers to
+        # approve; what this run published or refused is said with them.
+        listed = [approval_line(*line.rsplit(" ", 2)) for line in result["approval"]]
+        wait_for_approval(number, head + lines + result["notes"] + listed)
         return
     if result["waiting"]:
         # The author learns only that the request goes on by itself: one answer, the label, nothing of archives.
@@ -3707,9 +3858,26 @@ def request(number):
             raise Refused(f"`{name}` is not a name of the registry: a domain then its parts (`acme.example/db`), or "
                           f"an account of this host then its parts (`{HOST}/<account>/db`); the parts are a-z, 0-9 and _")
         registered_as = None
+        # [access]: the approval of the maintainers, read only when this request may need it; the versions it covers
+        # may be published by this run.
+        approved = None
+        if needs_approval("register", name) or needs_approval("versions", name):
+            approved = approval_of(number, found.get("labels"))
+            if approved:
+                for listed, entries in covered(number, approved).items():
+                    APPROVED.setdefault(listed, {}).update(entries)
         if word == "register" and registered_by(name) == f" by #{number}" and name in registered():
             pass  # the register that took the name, reopened: it reads the tags as a version request
         elif word == "register":
+            access = access_config()
+            if access["register"] == "members" and not official and name_owner(name) not in access["allow"]:
+                raise Refused(f"only the owners in `allow` of [access] register names in this registry, and "
+                              f"{name_owner(name)} is not one: ask the maintainers")
+            if needs_approval("register", name) and not approved:
+                # The checks first, so a request the bot would refuse is refused now; nothing is written.
+                package = register(name, official, fields, user, number, dry=True)
+                wait_for_approval(number, register_waits(name, package))
+                return
             registered_as = register(name, official, fields, user, number)
         elif name not in registered():
             raise Refused(f"{name} is not registered: open `register {name}` first")
@@ -3779,11 +3947,22 @@ def finish():
 
 if __name__ == "__main__":
     command = sys.argv[1]
+    if FATAL:
+        # zerla.toml cannot be run with: the round tells the maintainers, every command fails with the problems.
+        if command == "scan":
+            check_config()
+        else:
+            config_errors(FATAL)
+        finish()
     if command == "issue":
         issue()
     elif command == "scan":
-        # First what a cancelled run or round left: a request not told what main holds for it.
+        # zerla.toml first: its problems are errors of the round, and in the issue for the maintainers.
+        check_config()
+        # Then what a cancelled run or round left: a request not told what main holds for it.
         close_published()
+        # The requests the maintainers approved since: they run again ([access]).
+        run_approved()
         try:
             registry_readme()
         except Exception as error:
