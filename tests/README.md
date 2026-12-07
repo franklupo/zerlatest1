@@ -39,7 +39,8 @@ it to `paths:` of both events.
   environment after each test, since the bot writes `GIT_CONFIG_*` when it is loaded.
 - `support/host.py` is a fake Forgejo behind `fetch()` of the bot, so the real `api()` runs on it: issues, comments
   with ids, authors and times, labels, the timeline, repositories, releases and assets, contents, teams, pull
-  requests. `fail()` makes a read or a write fail (a code or a timeout, with the headers of the answer), `on()` lets
+  requests; a label put on or taken off is an event of the timeline with its author (`add_label()` for a person).
+  `fail()` makes a read or a write fail (a code or a timeout, with the headers of the answer), `on()` lets
   another run act at that moment. `FakeHost(github=True)` is GitHub instead: the API at `api.github.com`, the uploads
   at `uploads.github.com`, lists by `per_page` and the `Link` header, the pull requests in the list of the issues, 422
   for a name already taken, labels by name, the permission of a collaborator instead of teams, the type of an account
@@ -75,6 +76,8 @@ it to `paths:` of both events.
 | `test_github.py` | the bot on GitHub: every path of the API it uses, `store = "registry"` and `"archives"`, a registry of a user account, the wait on a rate limit, the workflows without a secret; Forgejo as before |
 | `test_readme.py` | the README of a registry: the template's replaced, the owner's never touched, kept by the merge of `update` |
 | `test_use.py` | `[use] commands` of `zerla.toml`: the checks and their errors, the default, `config.json`, no command written in the site |
+| `test_config.py` | `python tools/registry.py check`: every problem of `zerla.toml` with its key and value, the examples right; the issue `config error` of the round, opened, updated, closed; a file the bot cannot run with |
+| `test_access.py` | `[access]` of `zerla.toml`: a register and versions that wait, `members`, `allow`, the label `approved` of an account with triage or write only (both hosts, the teams of Forgejo), what an approval covers, the round |
 | `test_live_plan.py` | the scenarios of `live/`, planned without a host |
 
 A test that shows a bug of the bot, not yet fixed, is marked `expectedFailure` with a comment that names the bug.

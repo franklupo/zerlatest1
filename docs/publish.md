@@ -109,7 +109,14 @@ It answers on the issue, in one comment:
   later round publishes the version and closes it with `published <name> <version>`;
 - `<repository> does not exist ...` or `moved to another owner ...`, then `waiting: this request goes on by itself
   once the repository can be read`: the issue stays open with the label `waiting`; the round that reads the
-  repository again closes it with what it published or refused.
+  repository again closes it with what it published or refused;
+- `waits for approval: <name> <version> (commit <12 characters>)`, then `waiting for the approval of the maintainers:
+  this request goes on by itself once they approve it`: the registry asks its maintainers before it takes a new name
+  or a new version of your account or domain (`[access]` of its `zerla.toml`). The issue stays open with the label
+  `waiting`, and the maintainers are mentioned once; nothing to do. When one of them approves (the label `approved`),
+  the request goes on by itself and closes with `registered` and `published`. A maintainer who refuses closes the
+  issue. A tag pushed after the approval waits again, listed on the issue. In such a registry, open `version <name>`
+  for each new version: the round does not publish it by itself.
 
 The word of the title may be in any case: `VERSION <name>` is a `version` request.
 
@@ -122,7 +129,7 @@ reads only the tags of the registered folder, and the maintainers move the packa
 
 A request reads again every tag of the package refused or failed before, and says only what changed: a refusal with
 the same reason at the same commit is listed once, as standing. A user may have at most 5 open requests: a request with 5
-older open requests of its author is closed at once. Close the ones you no longer need, then reopen it: a reopened
+older open requests of its author, waiting ones included, is closed at once. Close the ones you no longer need, then reopen it: a reopened
 request runs again.
 
 A version published by another request, or by the round, closes your open `version` request with
@@ -238,6 +245,7 @@ repository: others become links.
 | `<name>` is not registered | open `register <name>` first |
 | `<name>` is already registered (by #N); is the start of another name | choose another name; to move your package to another folder or repository, ask the maintainers (below) |
 | `<name>` is reserved: `<reason>` | choose another name; the owner of a removed package may ask the maintainers to free it |
+| only the owners in `allow` of [access] register names in this registry, and `<owner>` is not one | the registry is for its members: ask its maintainers to add your domain or account to `allow` |
 | this folder is already the package `<name>` | the folder is published as `<name>`: use that name, or ask the maintainers to move it |
 | the field `repository:` is missing; the repository is `<host>/<owner>/<repository>` | write `repository:` with the address on `<host>` |
 | `<repository>` does not exist, or the bot cannot read it | check the address; a private repository needs the bot to read it |

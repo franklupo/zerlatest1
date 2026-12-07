@@ -47,6 +47,13 @@ owner = { name = "", url = "" }         # who runs the registry, in the footer w
 contact = ""                            # an address for the registry, in policies/; default: its issues
 security_contact = ""                   # where a security problem is reported, privately; the Security page asks for it
 
+[access]
+# Who registers a name and publishes a version without waiting for the maintainers (docs/configuration.md).
+register = "open"                       # open | approval | members (only the owners in allow)
+versions = "open"                       # open | approval
+allow = []                              # owners that never wait: "acme.example", "github.com/anna"
+# Who approves: whoever has triage or write on this repository, with the label `approved` on the request.
+
 [use]
 # The commands that add a package, on its page and in the README: 1 to 10, a label and a run each. In run, {name} and
 # {version} are the package and its version, {pages} and {registry} the pages and the name above.
