@@ -15,7 +15,7 @@ import manifest as manifests
 HIDDEN = ("Cc", "Cf", "Zl", "Zp")
 # The format characters a text needs: the zero width non-joiner and joiner of Persian, of the Indic scripts and of
 # the sequences of emoji. They join or part letters, they never turn the text.
-JOINERS = {"‌", "‍"}
+JOINERS = {"\u200c", "\u200d"}
 # The most characters a refusal names in one field; the others are counted.
 MAX_MARKS = 5
 
@@ -69,7 +69,7 @@ ADDRESS = re.compile(r"https?://[^\s\x00-\x1f\x7f]+")
 REGISTER = ("open", "approval", "members")
 VERSIONS = ("open", "approval")
 # An owner of names, as a name writes it: a domain (acme.example), or the host and an account (github.com/anna).
-OWNER = re.compile(r"[a-z0-9.-]+\.[a-z]+(/[a-z0-9][a-z0-9.-]*)?")
+OWNER = re.compile(r"[a-z0-9][a-z0-9.-]*(/[a-z0-9][a-z0-9.-]*)?")
 ACCESS_DEFAULT = {"register": "open", "versions": "open", "allow": []}
 
 # [use] commands: the commands that add a package of this registry to a project. Without [use], the command of Maola.

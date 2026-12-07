@@ -110,7 +110,7 @@ class Problems(unittest.TestCase):
 
     def test_the_owners_of_allow(self):
         self.assertEqual(config.access_problems({"allow": ["corsinvest.it", "github.com/franklupo"]}), [])
-        self.assertEqual(len(config.access_problems({"allow": ["github.com/", "x", "Corsinvest.it"]})), 3)
+        self.assertEqual(len(config.access_problems({"allow": ["github.com/", "a/b/c", "Corsinvest.it", 3]})), 4)
 
     def test_a_wrong_access_waits_on_everything(self):
         self.assertEqual(config.access({}), ({"register": "open", "versions": "open", "allow": []}, []))

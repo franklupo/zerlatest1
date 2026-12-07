@@ -25,8 +25,14 @@ class Workflows(BotTest):
 
     def test_reopened_runs_the_request(self):
         wf = workflow("request")
-        self.assertIn("types: [opened, reopened]", wf)
+        self.assertIn("types: [opened, reopened", wf)
         self.assertIn("ISSUE_ACTION: ${{ github.event.action }}", wf)
+
+    def test_the_label_approved_runs_the_request(self):
+        # v0.3.16: [access], a maintainer approves a request that waits with the label `approved`; no other label runs.
+        wf = workflow("request")
+        self.assertIn("types: [opened, reopened, labeled]", wf)
+        self.assertIn("if: github.event.action != 'labeled' || github.event.label.name == 'approved'", wf)
 
     def test_the_token_goes_by_the_environment(self):
         for name in ("request", "scan", "stats", "update"):

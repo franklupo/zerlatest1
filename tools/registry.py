@@ -1212,6 +1212,12 @@ BOT = {}
 USER_NAME = configs.USER_NAME
 
 
+class ApprovalWait(Exception):
+    # [access] versions = "approval": a version of an owner not in `allow` waits for the maintainers. Nothing is
+    # written for its tag, no try is counted; its request lists it, and an approval publishes it.
+    pass
+
+
 class ArchiveWait(Exception):
     # No archive takes a new package and the next one cannot be made by the bot: the issue for the maintainers says
     # which. A version that needs it waits, counts no try, and the round after the repository appears publishes it.
@@ -1618,6 +1624,171 @@ def set_label(number, name, on, labels=None):
         api("DELETE", f"/repos/{ORG}/{REGISTRY}/issues/{number}/labels/{which}")
 
 
+# [access] of zerla.toml: who registers a name and publishes a version without waiting for the maintainers. A
+# request that waits is labelled `waiting`, answered once, and mentions [registry] maintainers once; it goes on when
+# the label `approved` is put on it by an account with triage or write on the registry repository, read from the
+# host. A maintainer refuses it by closing the issue.
+APPROVED_LABEL = "approved"
+LABEL_COLORS[APPROVED_LABEL] = "#0e8a16"
+APPROVAL_WAITING = "waiting for the approval of the maintainers: this request goes on by itself once they approve it"
+APPROVAL_LINE = re.compile(r"waits for approval: (\S+) (\S+) \(commit ([0-9a-f]{12})\)")
+APPROVAL_ASK = "approve this request with the label `approved`, or refuse it by closing the issue"
+# Who approves: triage or more on the registry repository (GitHub's role_name), or write (the permission of every host).
+TRIAGE = ("triage", "write", "maintain", "admin", "owner")
+# The versions an approval covers, by name: {version: the first 12 characters of its commit}.
+APPROVED = {}
+
+
+def access_config():
+    # [access] with its defaults; a wrong one is an error of the round, and everything waits for the maintainers.
+    found, problems = configs.access(CONFIG)
+    config_errors(problems)
+    return found
+
+
+def name_owner(name):
+    # The owner of a name, as `allow` of [access] writes it: the host and the account for a name under the host of the
+    # registry (github.com/anna), else the domain (acme.example).
+    if name.startswith(HOST + "/"):
+        return "/".join(name.split("/")[:2])
+    return name.split("/")[0]
+
+
+def needs_approval(kind, name):
+    # kind: "register" or "versions". An official name never waits: only the owner of the registry publishes it.
+    if official_name(name):
+        return False
+    access = access_config()
+    return access[kind] == "approval" and name_owner(name) not in access["allow"]
+
+
+def approval_line(name, version, commit):
+    return f"waits for approval: {name} {version} (commit {commit[:12]})"
+
+
+def register_waits(name, package):
+    # What a register that waits for approval lists: its tags, when versions wait too, so one approval covers both.
+    if not needs_approval("versions", name):
+        return []
+    directory = package.get("directory", "")
+    prefix = directory.strip("/") + "/v" if directory else "v"
+    found = []
+    for tag, commit in remote_tags(package).items():
+        version = tag[len(prefix):]
+        if (tag.startswith(prefix) and version[:1].isdigit() and "/" not in version
+                and semver_problem(version) is None):
+            found.append((version, commit))
+    return [approval_line(name, v, c) for v, c in sorted(found, key=lambda e: version_key(e[0]))]
+
+
+def wait_for_approval(number, lines):
+    # The request waits: its new lines and the neutral answer, once; the maintainers mentioned, once per request (not
+    # fenced, so the host mails them); the label waiting. Nothing counts a try.
+    said = said_lines(number)
+    new = [line for line in lines if line not in said]
+    if APPROVAL_WAITING not in said:
+        new.append(APPROVAL_WAITING)
+    if new:
+        comment(number, "\n".join(new), close=False)
+    mentions = " ".join(f"@{n}" for n in maintainers())
+    if mentions and not any(APPROVAL_ASK in line for line in said):
+        comment(number, f"For {mentions}: {APPROVAL_ASK}.", close=False, fence=False)
+    try:
+        set_label(number, WAITING_LABEL, True)
+    except Exception as error:
+        print(f"warning: the label {WAITING_LABEL} is not on issue {number}: {failure(error)}", file=sys.stderr)
+
+
+def may_approve(user):
+    # True when the account has triage or write on the registry repository, False when it has less, None when the host
+    # does not say (the label then counts at a later run). GitHub: role_name, or permission; Forgejo and Gitea:
+    # permission, or, when the bot is not an admin of the registry (403), its owner or a team that writes to it.
+    path = f"/repos/{ORG}/{REGISTRY}/collaborators/{urllib.parse.quote(user)}/permission"
+    try:
+        found = api("GET", path)
+        if found is None:
+            return False
+        return found.get("role_name") in TRIAGE or found.get("permission") in TRIAGE
+    except HostError as error:
+        if GITHUB or error.code != 403:
+            print(f"warning: the permission of {user} cannot be read: {failure(error)}", file=sys.stderr)
+            return None
+    except Exception as error:
+        print(f"warning: the permission of {user} cannot be read: {failure(error)}", file=sys.stderr)
+        return None
+    if user.lower() == ORG.lower():
+        return True
+    try:
+        teams = api("GET", f"/repos/{ORG}/{REGISTRY}/teams") or []
+        return any(team_writes(team) and in_team(team, user) for team in teams)
+    except Exception as error:
+        print(f"warning: the teams of the registry cannot be read: {failure(error)}", file=sys.stderr)
+        return None
+
+
+def approval_of(number, labels=None):
+    # When the request was approved, or None. The label `approved` is on the issue, and the account that put it there
+    # last (the timeline: GitHub "labeled" and its actor, Forgejo and Gitea the type "label" and its user) may approve.
+    # A label put by anyone else is ignored, and taken off when the bot may.
+    if labels is None:
+        labels = (api("GET", f"/repos/{ORG}/{REGISTRY}/issues/{number}") or {}).get("labels") or []
+    if not any(l.get("name") == APPROVED_LABEL for l in labels):
+        return None
+    last = None
+    try:
+        for event in api_list(f"/repos/{ORG}/{REGISTRY}/issues/{number}/timeline"):
+            if (event.get("label") or {}).get("name") != APPROVED_LABEL or not event.get("created_at"):
+                continue
+            if event.get("event") == "labeled" or (event.get("type") == "label" and event.get("body") == "1"):
+                when = moment(event["created_at"])
+                if last is None or when >= last[0]:
+                    last = (when, ((event.get("actor") or event.get("user")) or {}).get("login", ""))
+    except Exception as error:
+        print(f"warning: the timeline of issue {number} cannot be read: {failure(error)}", file=sys.stderr)
+        return None
+    if last is None or not last[1]:
+        return None
+    allowed = may_approve(last[1])
+    if allowed is None:
+        return None
+    if not allowed:
+        print(f"issue {number}: the label {APPROVED_LABEL} of {last[1]} is ignored: no triage or write on the registry")
+        try:
+            set_label(number, APPROVED_LABEL, False, labels)
+        except Exception as error:
+            print(f"warning: the label {APPROVED_LABEL} stays on issue {number}: {failure(error)}", file=sys.stderr)
+        return None
+    return last[0]
+
+
+def covered(number, approved):
+    # The versions an approval covers: the ones the bot listed as waiting on the issue before the label, each at its
+    # commit. A version listed later, or a tag that moved, waits for another approval.
+    found = {}
+    for c in comments(number, every=True):
+        if c.get("created_at") and moment(c["created_at"]) > approved:
+            continue
+        for line in (c.get("body") or "").splitlines():
+            if match := APPROVAL_LINE.fullmatch(line.strip()):
+                found.setdefault(match[1], {})[match[2]] = match[3]
+    return found
+
+
+def run_approved():
+    # The round: every open request that waits and carries the label `approved` runs again, as its own run would.
+    try:
+        items = [i for i in open_requests()
+                 if {WAITING_LABEL, APPROVED_LABEL} <= {l.get("name") for l in i.get("labels") or []}]
+    except Exception as error:
+        print(f"warning: the approved requests cannot be read: {failure(error)}", file=sys.stderr)
+        return
+    for item in items:
+        try:
+            request(str(item["number"]))
+        except Exception as error:
+            ERRORS.append(f"issue {item['number']}: {failure(error)}")
+
+
 def release_of(archive, name):
     return api("GET", f"/repos/{ORG}/{archive}/releases/tags/{urllib.parse.quote(name.replace('/', '+'), safe='')}")
 
@@ -1967,7 +2138,9 @@ def new_result():
     # waiting: the versions that wait for an archive (ArchiveWait); the author is told only WAITING.
     # unreadable: "<name>: <why>", the package whose repository cannot be read now (deleted, moved to another owner):
     # its tags wait for it, and a request waits with them.
-    return {"published": [], "refused": [], "failed": [], "notes": [], "others": [], "waiting": [], "unreadable": []}
+    # approval: "<name> <version> <commit>", the versions that wait for the approval of the maintainers ([access]).
+    return {"published": [], "refused": [], "failed": [], "notes": [], "others": [], "waiting": [], "unreadable": [],
+            "approval": []}
 
 
 def scan(only=None):
@@ -2276,6 +2449,8 @@ def publish(name, package, directory, tag, version, seen, result):
         if twin:
             raise Refused(f"{version} and the published {twin} differ only in case, or in . and -: the page and a "
                           f"disk that ignores case read them as one version. Tag another version")
+        if needs_approval("versions", name) and APPROVED.get(name, {}).get(version) != seen[:12]:
+            raise ApprovalWait("the approval of the maintainers, [access] versions")
         with tempfile.TemporaryDirectory() as checkout:
             commit, date, data, files_hash, files = read_tag(checkout, package, directory, name, tag, version)
             manifest = read_manifest(files)
@@ -2300,6 +2475,9 @@ def publish(name, package, directory, tag, version, seen, result):
         refuse(name, tag, version, seen, str(reason), result, reason.waits_for)
     except Unreadable as error:
         failed(name, tag, version, seen, str(error), result, counts=True)
+    except ApprovalWait as wait:
+        result["approval"].append(f"{name} {version} {seen[:12]}")
+        print(f"{name} {version} waits: {wait}")
     except ArchiveWait as wait:
         # Not the author's: the maintainers have their issue (or, for a wrong [manifest], the error of the round),
         # and the round publishes it once the archive exists. Nothing is written for the tag, and no try is counted.
@@ -3522,7 +3700,8 @@ def registered_by(name):
     return f" by #{found[1]}" if found else ""
 
 
-def register(name, official, fields, user, number=""):
+def register(name, official, fields, user, number="", dry=False):
+    # dry: every check, nothing written; the package it would register.
     clash = name_clash(name)
     if clash:
         raise Refused(clash)
@@ -3555,6 +3734,8 @@ def register(name, official, fields, user, number=""):
     # package is the owner of the repository, not the account that opened the issue (a member of its team).
     package = {"name": name, "repository": address, "repository_id": found["id"], "directory": directory,
                "owner": found["owner"]["login"]}
+    if dry:
+        return package
     write_package(name, package)
     commit_main(f"Register {name}" + (f" (#{number})" if number else ""), register=package)
     return package
@@ -3599,6 +3780,12 @@ def answer(number, name, result, registered_as=None):
             set_label(number, WAITING_LABEL, True)
         except Exception as error:
             print(f"warning: the label {WAITING_LABEL} is not on issue {number}: {failure(error)}", file=sys.stderr)
+        return
+    if result["approval"]:
+        # Versions of an owner not in `allow` of [access]: listed, each with its commit, for the maintainers to
+        # approve; what this run published or refused is said with them.
+        listed = [approval_line(*line.rsplit(" ", 2)) for line in result["approval"]]
+        wait_for_approval(number, head + lines + result["notes"] + listed)
         return
     if result["waiting"]:
         # The author learns only that the request goes on by itself: one answer, the label, nothing of archives.
@@ -3671,9 +3858,26 @@ def request(number):
             raise Refused(f"`{name}` is not a name of the registry: a domain then its parts (`acme.example/db`), or "
                           f"an account of this host then its parts (`{HOST}/<account>/db`); the parts are a-z, 0-9 and _")
         registered_as = None
+        # [access]: the approval of the maintainers, read only when this request may need it; the versions it covers
+        # may be published by this run.
+        approved = None
+        if needs_approval("register", name) or needs_approval("versions", name):
+            approved = approval_of(number, found.get("labels"))
+            if approved:
+                for listed, entries in covered(number, approved).items():
+                    APPROVED.setdefault(listed, {}).update(entries)
         if word == "register" and registered_by(name) == f" by #{number}" and name in registered():
             pass  # the register that took the name, reopened: it reads the tags as a version request
         elif word == "register":
+            access = access_config()
+            if access["register"] == "members" and not official and name_owner(name) not in access["allow"]:
+                raise Refused(f"only the owners in `allow` of [access] register names in this registry, and "
+                              f"{name_owner(name)} is not one: ask the maintainers")
+            if needs_approval("register", name) and not approved:
+                # The checks first, so a request the bot would refuse is refused now; nothing is written.
+                package = register(name, official, fields, user, number, dry=True)
+                wait_for_approval(number, register_waits(name, package))
+                return
             registered_as = register(name, official, fields, user, number)
         elif name not in registered():
             raise Refused(f"{name} is not registered: open `register {name}` first")
@@ -3757,6 +3961,8 @@ if __name__ == "__main__":
         check_config()
         # Then what a cancelled run or round left: a request not told what main holds for it.
         close_published()
+        # The requests the maintainers approved since: they run again ([access]).
+        run_approved()
         try:
             registry_readme()
         except Exception as error:

@@ -12,7 +12,8 @@
 # list of the issues, 422 for a name already taken (a release, a label, a repository, an asset), labels named by name
 # and colors without #, the permission of a collaborator instead of teams, the type of an account, an asset by its id,
 # a reopen as the event "reopened", the message of a commit in commit.commit, the 403 of /user for the token of a
-# workflow (app_token), the website of a repository as homepage.
+# workflow (app_token), the website of a repository as homepage, a label added as the event "labeled" with its actor
+# (Forgejo: the type "label", body "1", and its user), the role_name of a collaborator (triage, maintain).
 import datetime, itertools, json, re, urllib.error, urllib.parse
 
 FORGE, ORG, REGISTRY = "http://x:3000", "acme", "reg"
@@ -332,7 +333,12 @@ class FakeHost:
         if rest[0] == "collaborators":
             if not repo["admin"]:
                 return 403, "Must have push access to view collaborator permission." if self.github else "must be admin"
-            return 200, {"permission": repo["permissions"].get(rest[1], "none")}
+            permission = repo["permissions"].get(rest[1], "none")
+            if self.github:
+                # GitHub: permission is admin, write, read or none; role_name says triage and maintain too.
+                legacy = {"triage": "read", "maintain": "write"}.get(permission, permission)
+                return 200, {"permission": legacy, "role_name": permission}
+            return 200, {"permission": permission}
         if rest[0] == "teams" and not self.github:
             if repo["owner_kind"] != "org":
                 return 405, "repo is not owned by an organization"
@@ -404,6 +410,8 @@ class FakeHost:
                 if "description" in body:
                     repo["description"] = body["description"]
             return 200, {**self._info(repo), "description": repo["description"], key: repo["website"]}
+        if rest[0] in ("collaborators", "teams"):
+            return self._repository(self.repos[f"{self.org}/{self.registry}"], method, rest, query, body, None, plain)
         if rest[0] == "labels":
             if method == "GET":
                 return self._page(self.labels, query, plain)
@@ -479,9 +487,12 @@ class FakeHost:
                         label = next(l for l in self.labels if l["id"] == lid)
                     if label not in issue["labels"]:
                         issue["labels"].append(label)
+                        issue["timeline"].append(self._label_event(label, True, self.bot, self.clock()))
                 return 200, issue["labels"]
             key = "name" if self.github else "id"
-            issue["labels"] = [l for l in issue["labels"] if str(l[key]) != urllib.parse.unquote(rest[3])]
+            for label in [l for l in issue["labels"] if str(l[key]) == urllib.parse.unquote(rest[3])]:
+                issue["labels"].remove(label)
+                issue["timeline"].append(self._label_event(label, False, self.bot, self.clock()))
             return 204, None
         return 404, "no route"
 
@@ -490,6 +501,23 @@ class FakeHost:
         if self.github:
             return {"event": "closed" if closed else "reopened", "created_at": at}
         return {"type": "close" if closed else "reopen", "created_at": at}
+
+    def _label_event(self, label, added, who, at):
+        # A label put on or taken off in the timeline: GitHub "labeled" with its actor, Forgejo the type "label" with
+        # body "1" for an add and its user.
+        if self.github:
+            return {"event": "labeled" if added else "unlabeled", "label": {"name": label["name"]},
+                    "actor": {"login": who}, "created_at": at}
+        return {"type": "label", "label": dict(label), "body": "1" if added else "", "user": {"login": who},
+                "created_at": at}
+
+    def add_label(self, number, name, who, at=None):
+        # Someone of the host puts a label on the issue: the timeline says who.
+        label = self.label(name)
+        issue = self.issues[number]
+        if label not in issue["labels"]:
+            issue["labels"].append(label)
+        issue["timeline"].append(self._label_event(label, True, who, at or self.clock()))
 
     def reopen(self, number, at=None):
         self.issues[number]["state"] = "open"
