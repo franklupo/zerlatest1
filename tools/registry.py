@@ -6,12 +6,20 @@
 #   issue           handles the issue of the event (register <name> / version <name>)
 #   scan [name]     finds the new tags of the registered packages and publishes them
 #   update          opens a pull request with the newest version of Zerla
+#   check [path]    the problems of zerla.toml (by default the one of the folder), exit 1 on any; no network
 #   index           writes the branch "pages": config.json, search.json, index/<name>.json
 import base64, datetime, hashlib, http.client, io, ipaddress, shutil, json, os, re, socket, ssl, subprocess, sys, tempfile, threading, time, tomllib, unicodedata, urllib.error, urllib.parse, urllib.request, zipfile
 
 # tools/manifest.py, next to this file: the manifest of a package as [manifest] of zerla.toml says.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import manifest as manifests  # noqa: E402
+# tools/config.py: what each key of zerla.toml may be, for the round and for `check`.
+import config as configs  # noqa: E402
+from config import HIDDEN, JOINERS, MAX_MARKS, hidden_character, visible, shown_value  # noqa: E402
+
+# `check [path]`: the problems of zerla.toml, before anything of a workflow is read. No network, no token.
+if __name__ == "__main__" and sys.argv[1:2] == ["check"]:
+    sys.exit(configs.check(*sys.argv[2:3]))
 
 # Where the registry runs: from the workflow (github.server_url, github.repository), the same on GitHub, Forgejo
 # and Gitea; what it is: zerla.toml at the root, the only file to write after the clone.
@@ -946,36 +954,9 @@ def check_names(problems, sections, c_libraries):
             problems.append(Refused(f"the version of `{visible(lib)}` in [{src('c-dependencies')}] has a space"))
 
 
-# The categories of Unicode no value of maola.toml shows: controls (Cc), format characters (Cf: the marks that turn
-# text right to left, U+202A-202E, U+2066-2069, U+200E, U+200F and U+061C, the zero width space U+200B, U+FEFF) and
-# the separators of lines and paragraphs. A page that shows such a value can show another text than the one read: a
-# name, an address.
-HIDDEN = ("Cc", "Cf", "Zl", "Zp")
-# The format characters a text needs: the zero width non-joiner and joiner of Persian, of the Indic scripts and of
-# the sequences of emoji. They join or part letters, they never turn the text.
-JOINERS = {"\u200c", "\u200d"}
-# The one field that may have more lines: a description, its newlines \n (a \r\n is read as \n).
+# The one field that may have more lines: a description, its newlines \n (a \r\n is read as \n). HIDDEN, JOINERS,
+# hidden_character() and visible() are in tools/config.py, shared with the checks of zerla.toml.
 MULTILINE = {"package.description"}
-
-
-# The most characters a refusal names in one field; the others are counted.
-MAX_MARKS = 5
-
-
-def hidden_character(text, allowed=frozenset()):
-    # Every distinct character of the text no page should show, as U+XXXX in the order met, at most MAX_MARKS and
-    # then how many more; None when there is none. One fix then removes them all.
-    found = list(dict.fromkeys(c for c in text if unicodedata.category(c) in HIDDEN and c not in JOINERS
-                               and c not in allowed))
-    if not found:
-        return None
-    marks = ", ".join(f"U+{ord(c):04X}" for c in found[:MAX_MARKS])
-    return marks + (f" and {len(found) - MAX_MARKS} more" if len(found) > MAX_MARKS else ""), len(found)
-
-
-def visible(text):
-    # A text of the author quoted in an answer, each hidden character a ?: the answer never carries one.
-    return "".join("?" if unicodedata.category(c) in HIDDEN else c for c in text)
 
 
 def check_characters(problems, manifest, package, sections, c_libraries):
@@ -1221,7 +1202,7 @@ LABEL_COLORS = {ARCHIVE_LABEL: "#d93f0b", WAITING_LABEL: "#fbca04"}
 REFUSED_CREATE = {}
 # The account of the bot, read once: the issue for the maintainers is the one it opened.
 BOT = {}
-USER_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+USER_NAME = configs.USER_NAME
 
 
 class ArchiveWait(Exception):
@@ -1385,67 +1366,23 @@ def check_archives():
 
 
 def maintainers():
-    # [registry] maintainers of zerla.toml: the accounts the issue for the maintainers mentions, so the host mails them.
+    # [registry] maintainers of zerla.toml: the accounts the issues for the maintainers mention, so the host mails them.
     names = CONFIG["registry"].get("maintainers", [])
+    problems = configs.maintainers_problems(names)
+    config_errors(problems)
     if not isinstance(names, list):
-        ERRORS.append("zerla.toml: `maintainers` of [registry] is not a list of user names")
         return []
-    bad = [n for n in names if not isinstance(n, str) or not USER_NAME.fullmatch(n)]
-    if bad:
-        ERRORS.append(f"zerla.toml: `maintainers` of [registry] has what is not a user name (no @, no space): "
-                      f"{', '.join(map(str, bad))}")
-    return [n for n in names if n not in bad]
+    return [n for n in names if isinstance(n, str) and USER_NAME.fullmatch(n)]
 
 
 # [use] commands of zerla.toml: the commands that add a package of this registry to a project, shown by the site on
-# the page of each package and by the README of the registry. Without [use], the command of Maola.
-USE_DEFAULT = [{"label": "Maola", "run": "maola deps add {name}"}]
-USE_MOST = 10
-# The placeholders of a command: the name of the package, a version of it, the site and the name of the registry.
-USE_PLACEHOLDERS = ("name", "version", "pages", "registry")
-PLACEHOLDER = re.compile(r"\{(" + "|".join(USE_PLACEHOLDERS) + r")\}")
-
-
-def shown_value(value):
-    # A value of zerla.toml quoted in an error: as Python writes it, at most 80 characters.
-    text = repr(value)
-    return text if len(text) <= 80 else text[:77] + "..."
-
-
-def use_problems(use):
-    # What is wrong in [use] of zerla.toml: one line each, nothing when it is right.
-    if not isinstance(use, dict):
-        return [f"[use] is a table, not {shown_value(use)}"]
-    commands = use.get("commands")
-    if not isinstance(commands, list) or not commands:
-        return [f"`commands` of [use] is a list of 1 to {USE_MOST} tables with `label` and `run`, not "
-                f"{shown_value(commands)}"]
-    if len(commands) > USE_MOST:
-        return [f"`commands` of [use] has {len(commands)} commands, at most {USE_MOST}"]
-    problems = []
-    names = ", ".join(f"{{{p}}}" for p in USE_PLACEHOLDERS[:-1]) + f" and {{{USE_PLACEHOLDERS[-1]}}}"
-    for number, command in enumerate(commands, 1):
-        where = f"`commands` {number} of [use]"
-        if not isinstance(command, dict):
-            problems.append(f"{where} is a table with `label` and `run`, not {shown_value(command)}")
-            continue
-        other = sorted(set(command) - {"label", "run"})
-        if other:
-            problems.append(f"{where} has a key other than `label` and `run`: {', '.join(map(visible, other))}")
-            continue
-        for key in ("label", "run"):
-            value = command.get(key)
-            if not isinstance(value, str) or not value.strip():
-                problems.append(f"`{key}` of {where} is a non-empty text, not {shown_value(value)}")
-            elif key == "run" and ("\n" in value or "\r" in value):
-                problems.append(f"`{key}` of {where} is one line, not {shown_value(value)}")
-            elif mark := hidden_character(value):
-                marks, count = mark
-                what = "a control or invisible character" if count == 1 else "control or invisible characters"
-                problems.append(f"`{key}` of {where} has {what}, {marks}: write it without")
-            elif key == "run" and (bad := re.search(r"\{[^{}]*\}|[{}][^{}\s]*", PLACEHOLDER.sub("", value))):
-                problems.append(f"`{key}` of {where} has {bad[0]}: the placeholders are {names}")
-    return problems
+# the page of each package and by the README of the registry. Without [use], the command of Maola. The checks of
+# every table of zerla.toml are in tools/config.py.
+USE_DEFAULT = configs.USE_DEFAULT
+USE_MOST = configs.USE_MOST
+USE_PLACEHOLDERS = configs.USE_PLACEHOLDERS
+PLACEHOLDER = configs.PLACEHOLDER
+use_problems = configs.use_problems
 
 
 def use_commands():
@@ -1501,25 +1438,8 @@ def src(where):
 
 
 # [registry] language of zerla.toml: the language of the packages, named by the README of the registry and the site.
-LANGUAGE_DEFAULT = {"name": "Maola", "url": "https://github.com/maola-lang/maola"}
-
-
-def language_problems(value):
-    if not isinstance(value, dict):
-        return [f"`language` of [registry] is a table with `name` and `url`, not {shown_value(value)}"]
-    problems = []
-    other = sorted(set(value) - {"name", "url"})
-    if other:
-        problems.append(f"`language` of [registry] has a key other than `name` and `url`: {', '.join(map(visible, other))}")
-    name = value.get("name")
-    if not isinstance(name, str) or not name.strip() or hidden_character(name) or len(name) > 50:
-        problems.append(f"`name` of `language` of [registry] is a text of one line, at most 50 characters, not "
-                        f"{shown_value(name)}")
-    url = value.get("url")
-    if (not isinstance(url, str) or not url.startswith("https://") or re.search(r"[\s\x00-\x1f\x7f]", url)
-            or len(url) > 300):
-        problems.append(f"`url` of `language` of [registry] is an https:// address, not {shown_value(url)}")
-    return problems
+LANGUAGE_DEFAULT = configs.LANGUAGE_DEFAULT
+language_problems = configs.language_problems
 
 
 def language():
