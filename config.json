@@ -1,0 +1,74 @@
+{
+ "format": 1,
+ "name": "zerlatest1",
+ "index": "https://franklupo.github.io/zerlatest1/index/",
+ "search": "https://franklupo.github.io/zerlatest1/search.json",
+ "registry": {
+  "repository": "https://github.com/franklupo/zerlatest1",
+  "path": "franklupo/zerlatest1",
+  "issues": "https://github.com/franklupo/zerlatest1/issues/new",
+  "official": "",
+  "pages": "https://franklupo.github.io/zerlatest1"
+ },
+ "use": {
+  "commands": [
+   {
+    "label": "Maola",
+    "run": "maola deps add {name}"
+   }
+  ]
+ },
+ "language": {
+  "name": "Maola",
+  "url": "https://github.com/maola-lang/maola"
+ },
+ "manifest": {
+  "file": "maola.toml",
+  "format": "toml",
+  "fields": [
+   "authors",
+   "c_dependencies",
+   "company",
+   "dependencies",
+   "description",
+   "dev_dependencies",
+   "dev_tools",
+   "documentation",
+   "homepage",
+   "issues",
+   "keywords",
+   "license",
+   "maola_version",
+   "name",
+   "patch",
+   "publish",
+   "repository",
+   "targets",
+   "tools",
+   "version"
+  ]
+ },
+ "site": {
+  "title": "Zerla test 1",
+  "tagline": "a test registry on GitHub",
+  "heading": "",
+  "accent": "",
+  "logo": "",
+  "banner": "",
+  "banner_link": "",
+  "links": [],
+  "description": "",
+  "owner": {
+   "name": "Corsinvest",
+   "url": "https://www.corsinvest.it"
+  },
+  "contact": "",
+  "security_contact": "",
+  "policies": [
+   "security",
+   "usage",
+   "privacy"
+  ]
+ },
+ "zerla": "0.3.16"
+}
